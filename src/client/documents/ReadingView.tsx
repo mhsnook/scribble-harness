@@ -48,9 +48,13 @@ export function ReadingView({
 	const [openAt] = useState(place)
 	const [inView, setInView] = useState(place)
 	const [showImage, setShowImage] = useState(loadShowImage)
-	/** The place of the page whose image is open in the dialog. */
+	/** The key of the page whose image is open in the dialog. A key rather than
+	 * a place, so the dialog keeps its page when the room reorders the pages. */
 	const [enlarged, setEnlarged] = useState<number | null>(null)
-	const current = pages[inView - 1]
+	const enlargedAt = pages.findIndex((page) => page.page === enlarged)
+	// The panel follows `place`, which settles after scrolling stops, so a fast
+	// scroll does not fetch the image of every page it passes.
+	const pictured = pages[place - 1]
 
 	const scrollTo = (to: number) =>
 		scroller.current
@@ -142,24 +146,24 @@ export function ReadingView({
 						))}
 					</article>
 				</div>
-				{showImage && current !== undefined ? (
+				{showImage && pictured !== undefined ? (
 					<section
-						aria-label={`Image of page ${inView}`}
+						aria-label={`Image of page ${place}`}
 						className="flex min-w-0 flex-[2] flex-col border-l border-rule bg-sunk"
 					>
-						{current.hasImage ? (
+						{pictured.hasImage ? (
 							<div className="min-h-0 flex-1 overflow-auto p-3">
 								<button
 									className="block w-full cursor-zoom-in"
-									onClick={() => setEnlarged(inView)}
-									title={`Enlarge page ${inView}`}
+									onClick={() => setEnlarged(pictured.page)}
+									title={`Enlarge page ${place}`}
 									type="button"
 								>
 									<PagePicture
 										className="w-full"
 										documentId={document.id}
-										pageKey={current.page}
-										place={inView}
+										pageKey={pictured.page}
+										place={place}
 									/>
 								</button>
 							</div>
@@ -172,8 +176,8 @@ export function ReadingView({
 			<EnlargedPage
 				documentId={document.id}
 				onClose={() => setEnlarged(null)}
-				page={enlarged === null ? undefined : pages[enlarged - 1]}
-				place={enlarged ?? 0}
+				page={pages[enlargedAt]}
+				place={enlargedAt + 1}
 			/>
 		</>
 	)
@@ -343,7 +347,8 @@ function ReadingPage({
 	place: number
 	state: PageStateName
 	failure: string | null
-	onEnlarge: (place: number) => void
+	/** Opens a page's image in the dialog, by key. */
+	onEnlarge: (key: number) => void
 }) {
 	const shown = shownScan(page)
 	const again = shown === undefined ? undefined : againStates[state]
@@ -373,7 +378,7 @@ function ReadingPage({
 					<button
 						aria-label={`Enlarge the image of page ${place}`}
 						className="ml-auto rounded p-0.5 text-faint hover:text-ink"
-						onClick={() => onEnlarge(place)}
+						onClick={() => onEnlarge(page.page)}
 						title={`Enlarge the image of page ${place}`}
 						type="button"
 					>

@@ -32,6 +32,15 @@ export const model = (env: Env) =>
 
 Cost does not constrain the design. Issue #16 priced a guide pass at about a tenth of a cent.
 
+## Page scans
+
+`src/server/llm/vision.ts` names the vision models that read document pages, as
+`llm/model.ts` names the text model. Each engine is a key shared with `ENGINES` in
+`src/shared/document.ts`, which holds the label and the price the client shows. The server
+alone knows the model id and whether the model takes Moondream's task input or chat messages.
+Scans run through the same AI Gateway as the text model. `docs/documents.md` covers the
+library around them.
+
 ## Search
 
 `src/server/llm/search.ts` names Exa, as `llm/model.ts` names the model.

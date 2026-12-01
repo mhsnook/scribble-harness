@@ -1,5 +1,4 @@
 import { Hono } from 'hono'
-import { z } from 'zod'
 
 import {
 	ARTICLE_STATUSES,
@@ -8,6 +7,7 @@ import {
 	type ArticleStatus,
 	newArticleSchema,
 } from '../shared/article'
+import { jsonOf } from './http'
 
 /**
  * The article index, over D1 — `docs/articles.md`. Nothing here reaches
@@ -55,15 +55,14 @@ export const articleIndex = new Hono<{ Bindings: Env }>()
 
 	/** Does not wake the Article Agent here, because it builds itself on the first
 	 * connect, with the empty Plan its `initialState` carries. */
-	.post('/', async (c) => {
-		const sent = newArticleSchema.safeParse(await body(c.req.raw))
-		if (!sent.success) return c.json({ error: z.prettifyError(sent.error) }, 400)
+	.post('/', jsonOf(newArticleSchema), async (c) => {
+		const sent = c.req.valid('json')
 
 		const now = Date.now()
 		const row = await c.env.DB.prepare(
 			`INSERT INTO article (${columns}) VALUES (?, ?, ?, ?, ?, NULL) RETURNING ${columns}`,
 		)
-			.bind(crypto.randomUUID(), sent.data.title ?? '', ARTICLE_STATUSES[0], now, now)
+			.bind(crypto.randomUUID(), sent.title ?? '', ARTICLE_STATUSES[0], now, now)
 			.first<ArticleRow>()
 
 		if (row === null) return c.json({ error: 'The Article was not created.' }, 500)
@@ -73,11 +72,10 @@ export const articleIndex = new Hono<{ Bindings: Env }>()
 
 	/** Rename, restatus, Archive, or restore. A title arrives after the Plan
 	 * write it copies, so a failure here is a stale row the next rename fixes. */
-	.patch('/:id', async (c) => {
-		const sent = articleEditSchema.safeParse(await body(c.req.raw))
-		if (!sent.success) return c.json({ error: z.prettifyError(sent.error) }, 400)
+	.patch('/:id', jsonOf(articleEditSchema), async (c) => {
+		const sent = c.req.valid('json')
 
-		const { title, status, archived } = sent.data
+		const { title, status, archived } = sent
 		const now = Date.now()
 
 		// One record rather than two arrays that have to stay index-aligned, and
@@ -118,13 +116,3 @@ export const articleIndex = new Hono<{ Bindings: Env }>()
 
 		return c.body(null, 204)
 	})
-
-/** Falls back to `{}`, because a POST with no body is the ordinary way to open an
- * Article and `json()` throws on one. */
-async function body(request: Request): Promise<unknown> {
-	try {
-		return await request.json()
-	} catch {
-		return {}
-	}
-}

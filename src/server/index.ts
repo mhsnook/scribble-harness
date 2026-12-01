@@ -3,10 +3,12 @@
 
 import { routeAgentRequest } from 'agents'
 import { Hono } from 'hono'
+import { HTTPException } from 'hono/http-exception'
 import { routePartykitRequest } from 'partyserver'
 
 import { ArticleAgent } from './article-agent'
 import { articleIndex } from './article-index'
+import { documentIndex } from './documents/routes'
 
 // Re-exported so the Durable Object class ships with the Worker bundle.
 export { ArticleAgent }
@@ -18,6 +20,9 @@ app.get('/api/health', (c) => c.json({ ok: true }))
 // The article index, over D1 — `docs/articles.md`. Mounted ahead of the
 // catch-all below, which Hono would otherwise match first.
 app.route('/api/articles', articleIndex)
+
+// The document library, over D1 and R2 — `docs/documents.md`.
+app.route('/api/documents', documentIndex)
 
 // routeAgentRequest maps /agents/article-agent/:name onto the ArticleAgent
 // binding — the path segment is the binding name in kebab-case.
@@ -32,6 +37,14 @@ app.all('/agents/*', async (c) => {
 app.all('/parties/*', async (c) => {
 	const response = await routePartykitRequest(c.req.raw, c.env)
 	return response ?? c.text('No such party route', 404)
+})
+
+// Answers a thrown HTTPException (a malformed JSON body, for one) in the
+// `{ error }` shape the client reads a reason from, not as plain text.
+app.onError((error, c) => {
+	if (error instanceof HTTPException)
+		return c.json({ error: error.message }, error.status)
+	throw error
 })
 
 // Without this, notFound below would answer an unknown /api path with the

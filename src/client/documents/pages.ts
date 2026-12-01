@@ -1,0 +1,71 @@
+/**
+ * Decides what a set of picked files becomes: one PDF, or a stack of images
+ * taken as pages in filename order. Kept apart from the drawing in `render.ts`
+ * so it runs without a browser.
+ */
+
+/** For a file input's `accept`. Extensions rather than `application/pdf,image/*`,
+ * because some file dialogs turn a list of types into a filter menu that opens
+ * on the first type and hides the rest. */
+export const imageExtensions = '.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif'
+export const pdfOrImageExtensions = `.pdf,${imageExtensions}`
+
+export type PickedFile = { name: string; type: string }
+
+export type UploadPlan<F extends PickedFile> =
+	| { kind: 'pdf'; file: F; title: string }
+	| { kind: 'images'; files: F[]; title: string }
+	| { kind: 'refused'; reason: string }
+
+const isPdf = (file: PickedFile) =>
+	file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
+
+const isImage = (file: PickedFile) => file.type.startsWith('image/')
+
+/** Numeric-aware, so "page 2" sorts before "page 10" and screenshot names that
+ * carry a timestamp sort in the order they were taken. */
+const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
+
+export function planUpload<F extends PickedFile>(files: readonly F[]): UploadPlan<F> {
+	if (files.length === 0) return { kind: 'refused', reason: 'No files were picked.' }
+
+	const pdfs = files.filter(isPdf)
+	if (pdfs.length > 0) {
+		return pdfs.length === 1 && files.length === 1
+			? { kind: 'pdf', file: pdfs[0], title: stem(pdfs[0].name) || 'Untitled document' }
+			: { kind: 'refused', reason: 'Add one PDF on its own, or any number of images.' }
+	}
+
+	if (!files.every(isImage)) {
+		return { kind: 'refused', reason: 'Only PDFs and images can be added.' }
+	}
+
+	const ordered = files.toSorted((a, b) => byName.compare(a.name, b.name))
+
+	return {
+		kind: 'images',
+		files: ordered,
+		title: imagesTitle(ordered.map((f) => f.name)),
+	}
+}
+
+function stem(name: string): string {
+	return name.replace(/\.[^.]+$/, '').trim()
+}
+
+/** The name the images share, without the numbering that tells them apart, or
+ * a count when they share too little to name. */
+export function imagesTitle(names: readonly string[]): string {
+	const stems = names.map(stem)
+	if (stems.length === 1) return stems[0] || '1 image'
+
+	let shared = stems[0]
+	for (const one of stems.slice(1)) {
+		let at = 0
+		while (at < shared.length && at < one.length && shared[at] === one[at]) at++
+		shared = shared.slice(0, at)
+	}
+	shared = shared.replace(/[\s\d._\-–—,:()[\]]+$/, '').trim()
+
+	return shared.length >= 3 ? shared : `${names.length} images`
+}

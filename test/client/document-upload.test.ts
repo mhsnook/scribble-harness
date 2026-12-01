@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest'
+
+import { imagesTitle, planUpload } from '../../src/client/documents/pages'
+
+const file = (name: string, type: string) => ({ name, type })
+const png = (name: string) => file(name, 'image/png')
+
+describe('what a set of picked files becomes', () => {
+	it('takes one PDF as a PDF, named for its file', () => {
+		const plan = planUpload([file('Harbour records.pdf', 'application/pdf')])
+
+		expect(plan).toMatchObject({ kind: 'pdf', title: 'Harbour records' })
+	})
+
+	it('takes images as pages in filename order, counting numbers as numbers', () => {
+		const plan = planUpload([png('page 10.png'), png('page 2.png'), png('page 1.png')])
+
+		expect(plan.kind).toBe('images')
+		expect(plan.kind === 'images' && plan.files.map((one) => one.name)).toEqual([
+			'page 1.png',
+			'page 2.png',
+			'page 10.png',
+		])
+	})
+
+	it('refuses a PDF mixed in with images', () => {
+		const plan = planUpload([file('a.pdf', 'application/pdf'), png('b.png')])
+
+		expect(plan.kind).toBe('refused')
+	})
+
+	it('refuses two PDFs', () => {
+		const pdf = file('a.pdf', 'application/pdf')
+
+		expect(planUpload([pdf, pdf]).kind).toBe('refused')
+	})
+
+	it('refuses a file that is neither', () => {
+		expect(planUpload([file('notes.txt', 'text/plain')]).kind).toBe('refused')
+	})
+})
+
+describe('naming a stack of images', () => {
+	it('uses the name they share, without the numbering', () => {
+		expect(imagesTitle(['Harbour records p1.png', 'Harbour records p2.png'])).toBe(
+			'Harbour records p',
+		)
+		expect(imagesTitle(['scan-001.jpg', 'scan-002.jpg', 'scan-010.jpg'])).toBe('scan')
+	})
+
+	it('trims a screenshot timestamp back to its date', () => {
+		expect(
+			imagesTitle([
+				'Screenshot 2026-12-01 at 10.02.03.png',
+				'Screenshot 2026-12-01 at 10.04.51.png',
+			]),
+		).toBe('Screenshot 2026-12-01 at')
+	})
+
+	it('counts them when they share too little to name', () => {
+		expect(imagesTitle(['a.png', 'b.png', 'c.png'])).toBe('3 images')
+	})
+})

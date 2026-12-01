@@ -2,8 +2,11 @@ import { Link } from '@tanstack/react-router'
 import type { ComponentProps, ReactNode } from 'react'
 
 import { cx } from '../lib/cx'
+import { Logo } from './Logo'
 
 export interface TitleBarProps {
+	/** Show the app's mark before the title — the home screen's bar. */
+	logo?: boolean
 	/** The back affordance, named — a `BackLink` where it goes somewhere. */
 	back?: ReactNode
 	title: ReactNode
@@ -19,7 +22,14 @@ export interface TitleBarProps {
  * pushed right. The rule underneath is the heavier of the two hairline
  * weights, because it separates chrome from content.
  */
-export function TitleBar({ back, title, subtitle, actions, className }: TitleBarProps) {
+export function TitleBar({
+	logo = false,
+	back,
+	title,
+	subtitle,
+	actions,
+	className,
+}: TitleBarProps) {
 	return (
 		<header
 			className={cx(
@@ -27,6 +37,7 @@ export function TitleBar({ back, title, subtitle, actions, className }: TitleBar
 				className,
 			)}
 		>
+			{logo ? <Logo className="-my-2 -ml-1.5 size-9" /> : null}
 			{back}
 			<h2 className="truncate text-15 leading-tight font-medium text-ink">{title}</h2>
 			{subtitle ? <span className="truncate text-13 text-faint">{subtitle}</span> : null}

@@ -75,6 +75,10 @@ const imageKey = (id: string, page: number) => `documents/${id}/pages/${page}`
 /** Page images up to this size, which a 2,000px JPEG stays well under. */
 const maxImageBytes = 8 * 1024 * 1024
 
+/** Raster types only, because the image route serves what it stored from this
+ * origin, and an SVG served that way runs its scripts as the app. */
+const pageImageTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
+
 type Ctx = { Bindings: Env }
 
 async function readDocument(env: Env, id: string): Promise<DocumentEntry | null> {
@@ -261,15 +265,23 @@ export const documentIndex = new Hono<Ctx>()
 		const page = pageParam.safeParse(c.req.param('page'))
 		if (!page.success) return c.json({ error: 'Pages are numbered from 1.' }, 400)
 		const opened = await c.env.DB.prepare(
-			'SELECT 1 FROM document_page WHERE document_id = ? AND page = ?',
+			'SELECT has_image FROM document_page WHERE document_id = ? AND page = ?',
 		)
 			.bind(id, page.data)
-			.first()
+			.first<{ has_image: number }>()
 		if (opened === null) return c.json({ error: 'That document has no such page.' }, 404)
+		// Refuses a second image under one key, because the image route tells
+		// browsers to cache a page's image forever.
+		if (opened.has_image === 1) {
+			return c.json({ error: 'That page already has its image.' }, 409)
+		}
 
 		const contentType = c.req.header('Content-Type') ?? ''
-		if (!contentType.startsWith('image/')) {
-			return c.json({ error: 'A page image is sent as image/jpeg or image/png.' }, 400)
+		if (!pageImageTypes.has(contentType)) {
+			return c.json({ error: 'A page image is sent as JPEG, PNG or WebP.' }, 400)
+		}
+		if (Number(c.req.header('Content-Length') ?? 0) > maxImageBytes) {
+			return c.json({ error: 'A page image is between 1 byte and 8 MB.' }, 413)
 		}
 		const bytes = await c.req.arrayBuffer()
 		if (bytes.byteLength === 0 || bytes.byteLength > maxImageBytes) {
@@ -353,15 +365,21 @@ export const documentIndex = new Hono<Ctx>()
 			return c.json({ error: `The document has ${held.count} pages.` }, 400)
 		}
 
-		await c.env.DB.batch([
-			c.env.DB.prepare(
-				'UPDATE document_page SET position = position + ? WHERE document_id = ? AND position > ?',
-			).bind(count, id, after),
-			openPages(c.env, id, held.last + 1, after, count),
-			c.env.DB.prepare(
-				'UPDATE document SET page_count = page_count + ?, updated_at = ? WHERE id = ?',
-			).bind(count, Date.now(), id),
-		])
+		try {
+			await c.env.DB.batch([
+				c.env.DB.prepare(
+					'UPDATE document_page SET position = position + ? WHERE document_id = ? AND position > ?',
+				).bind(count, id, after),
+				openPages(c.env, id, held.last + 1, after, count),
+				c.env.DB.prepare(
+					'UPDATE document SET page_count = page_count + ?, updated_at = ? WHERE id = ?',
+				).bind(count, Date.now(), id),
+			])
+		} catch {
+			// The batch rolls back whole. It fails here when another request took
+			// the same new keys between the read above and this write.
+			return c.json({ error: 'The document changed while adding pages. Try again.' }, 409)
+		}
 
 		const pages = Array.from({ length: count }, (_, at) => held.last + 1 + at)
 		return c.json({ pages }, 201)
@@ -377,7 +395,9 @@ export const documentIndex = new Hono<Ctx>()
 		return new Response(object.body, {
 			headers: {
 				'Content-Type': object.httpMetadata?.contentType ?? 'image/jpeg',
-				// The upload is the only writer and a page is uploaded once.
+				'X-Content-Type-Options': 'nosniff',
+				// Immutable, because the upload route refuses a second image under
+				// one key.
 				'Cache-Control': 'private, max-age=86400, immutable',
 			},
 		})
@@ -406,7 +426,11 @@ export const documentIndex = new Hono<Ctx>()
 			)
 		} catch (error) {
 			const reason = error instanceof Error ? error.message : String(error)
-			return c.json({ error: `The model did not read the page. ${reason}` }, 502)
+			console.error('Page scan failed', { id, page: page.data, reason })
+			// Cut short, because a binding error can carry a whole redirect chain,
+			// sign-in tokens included, and the reader shows this text as is.
+			const shown = reason.length > 200 ? `${reason.slice(0, 200)}…` : reason
+			return c.json({ error: `The model did not read the page. ${shown}` }, 502)
 		}
 
 		const now = Date.now()

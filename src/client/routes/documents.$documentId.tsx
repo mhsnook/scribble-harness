@@ -13,6 +13,7 @@ import {
 	useAddPages,
 	useChooseScan,
 	useDeleteDocument,
+	useFillPage,
 	useRenameDocument,
 	useReorderPages,
 	useScanQueue,
@@ -37,6 +38,13 @@ export const Route = createFileRoute('/documents/$documentId')({
 
 function DocumentRoute() {
 	const { documentId } = Route.useParams()
+
+	// Keyed on the id, because the router keeps this component mounted when only
+	// the id changes, and the scan queue and selection belong to one document.
+	return <DocumentScreen documentId={documentId} key={documentId} />
+}
+
+function DocumentScreen({ documentId }: { documentId: string }) {
 	const { page } = Route.useSearch()
 	const navigate = useNavigate({ from: Route.fullPath })
 	const { data } = useSuspenseQuery(documentQuery(documentId))
@@ -45,6 +53,7 @@ function DocumentRoute() {
 	const renamer = useRenameDocument(documentId)
 	const reorderer = useReorderPages(documentId)
 	const adding = useAddPages(documentId)
+	const filler = useFillPage(documentId)
 	const deleted = useDeleteDocument()
 	const [confirming, setConfirming] = useState(false)
 
@@ -55,7 +64,9 @@ function DocumentRoute() {
 			<DocumentView
 				adding={adding}
 				detail={data}
-				failure={chooser.failure ?? renamer.failure ?? reorderer.failure}
+				failure={
+					chooser.failure ?? renamer.failure ?? reorderer.failure ?? filler.failure
+				}
 				onChoose={chooser.choose}
 				onDelete={() => setConfirming(true)}
 				onRename={renamer.rename}
@@ -68,6 +79,8 @@ function DocumentRoute() {
 						replace: true,
 					})
 				}
+				filling={filler.filling}
+				onFill={filler.fill}
 				onReorder={reorderer.reorder}
 				place={place}
 				queue={queue}

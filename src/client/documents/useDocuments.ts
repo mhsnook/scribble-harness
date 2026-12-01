@@ -119,13 +119,24 @@ export function useUpload(): Upload {
 			if (plan.kind === 'pdf') await uploadSource(document.id, plan.file)
 
 			setProgress({ phase: 'uploading', name, done: 0, total })
+			let stored = 0
 			try {
 				await storePages(
 					document.id,
 					Array.from({ length: total }, (_, at) => at + 1),
 					(at) => (pdf === null ? renderImage(images[at]) : renderPage(pdf, at + 1)),
-					(done) => setProgress({ phase: 'uploading', name, done, total }),
+					(done) => {
+						stored = done
+						setProgress({ phase: 'uploading', name, done, total })
+					},
 				)
+			} catch (thrown) {
+				// Deletes a document that got no page at all, which is what an image
+				// the browser cannot decode leaves behind. One with some pages stays,
+				// and the reader can fill its blanks one by one.
+				if (stored === 0) await deleteDocument(document.id).catch(() => undefined)
+				await client.invalidateQueries({ queryKey: documentsKey, exact: true })
+				throw thrown
 			} finally {
 				await pdf?.loadingTask.destroy()
 			}
@@ -206,7 +217,10 @@ export function useReorderPages(id: string) {
 
 	const reordered = useMutation({
 		mutationFn: (keys: readonly number[]) => reorderPages(id, keys),
-		onMutate: (keys) => {
+		onMutate: async (keys) => {
+			// Cancels a read already in flight, because it would land after this
+			// write and put the old order back.
+			await client.cancelQueries({ queryKey: detail })
 			client.setQueryData<DocumentDetail>(detail, (held) => {
 				if (held === undefined) return held
 				const byKey = new Map(held.pages.map((page) => [page.page, page]))
@@ -219,6 +233,24 @@ export function useReorderPages(id: string) {
 	return {
 		reorder: (keys: readonly number[]) => reordered.mutate(keys),
 		failure: failureText("That order didn't save.", reordered.error),
+	}
+}
+
+/** Stores the image for a page that has none, which is how a writer fills a
+ * page an interrupted upload left blank. */
+export function useFillPage(id: string) {
+	const client = useQueryClient()
+
+	const filled = useMutation({
+		mutationFn: async ({ key, image }: { key: number; image: File }) =>
+			uploadPageImage(id, key, await renderImage(image)),
+		onSuccess: () => client.invalidateQueries({ queryKey: documentQuery(id).queryKey }),
+	})
+
+	return {
+		fill: (key: number, image: File) => filled.mutate({ key, image }),
+		filling: filled.isPending ? filled.variables.key : null,
+		failure: failureText("That image didn't store.", filled.error),
 	}
 }
 

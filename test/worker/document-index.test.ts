@@ -131,6 +131,28 @@ describe('page images', () => {
 		)
 	})
 
+	it('refuses an SVG, which the image route would serve as a page that runs scripts', async () => {
+		const { id } = await created()
+
+		expect((await uploadImage(id, 1, 'image/svg+xml')).status).toBe(400)
+	})
+
+	it('serves images with sniffing off', async () => {
+		const { id } = await created()
+		await uploadImage(id, 1)
+
+		const response = await SELF.fetch(`${base}/${id}/pages/1/image`)
+
+		expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff')
+	})
+
+	it('refuses a second image for a page, since browsers cache the first forever', async () => {
+		const { id } = await created()
+		await uploadImage(id, 1)
+
+		expect((await uploadImage(id, 1)).status).toBe(409)
+	})
+
 	it('refuses a page the document does not have', async () => {
 		const { id } = await created()
 

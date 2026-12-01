@@ -60,6 +60,10 @@ export interface DocumentViewProps {
 	/** Every page key, in the new reading order. */
 	onReorder: (keys: number[]) => void
 	adding: PageAdding
+	/** Stores an image for a page that has none, by key. */
+	onFill: (key: number, image: File) => void
+	/** The key of the page whose image is being stored. */
+	filling: number | null
 	queue: ScanQueue
 	onChoose: (page: number, scanId: string) => void
 	onDelete: () => void
@@ -73,6 +77,8 @@ export function DocumentView({
 	onPlace,
 	onReorder,
 	adding,
+	onFill,
+	filling,
 	queue,
 	onChoose,
 	onDelete,
@@ -201,7 +207,13 @@ export function DocumentView({
 					{current === undefined ? null : (
 						<>
 							<section className="flex min-w-0 flex-1 flex-col border-r border-rule bg-sunk">
-								<PageImage documentId={document.id} page={current} place={place} />
+								<PageImage
+									documentId={document.id}
+									filling={filling === current.page}
+									onFill={(image) => onFill(current.page, image)}
+									page={current}
+									place={place}
+								/>
 							</section>
 							<section className="flex min-w-0 flex-1 flex-col bg-surface">
 								<PageText
@@ -475,15 +487,36 @@ function PageImage({
 	documentId,
 	page,
 	place,
+	filling,
+	onFill,
 }: {
 	documentId: string
 	page: DocumentPage
 	place: number
+	filling: boolean
+	onFill: (image: File) => void
 }) {
 	if (!page.hasImage) {
 		return (
-			<EmptySlot className="m-4">
-				This page has no image yet. If the upload stopped, add the page again.
+			<EmptySlot className="m-4 flex-col gap-2">
+				<span>This page has no image yet.</span>
+				{filling ? (
+					<span>Storing the image…</span>
+				) : (
+					<label className="cursor-pointer text-ink underline decoration-edge underline-offset-[3px] hover:decoration-ink/40">
+						Choose an image for page {place}
+						<input
+							accept={imageExtensions}
+							className="sr-only"
+							onChange={(event) => {
+								const file = event.target.files?.[0]
+								event.target.value = ''
+								if (file !== undefined) onFill(file)
+							}}
+							type="file"
+						/>
+					</label>
+				)}
 			</EmptySlot>
 		)
 	}

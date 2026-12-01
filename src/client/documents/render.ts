@@ -59,7 +59,7 @@ export async function renderImage(file: Blob): Promise<Blob> {
 	try {
 		const context = canvas.getContext('2d')
 		if (context === null) throw new Error('The browser gave no canvas to draw on.')
-		// Transparent screenshot areas would turn black in a JPEG.
+		// Fills white first, because transparent screenshot areas turn black in a JPEG.
 		context.fillStyle = '#fff'
 		context.fillRect(0, 0, canvas.width, canvas.height)
 		context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)

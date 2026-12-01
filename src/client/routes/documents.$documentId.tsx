@@ -10,15 +10,17 @@ import { Loading } from '../components/Loading'
 import { DocumentView } from '../documents/DocumentView'
 import {
 	documentQuery,
+	useAddPages,
 	useChooseScan,
 	useDeleteDocument,
 	useRenameDocument,
+	useReorderPages,
 	useScanQueue,
 } from '../documents/useDocuments'
 import { failureText } from '../lib/failure'
 
-/** One document, read page by page — `docs/documents.md`. The page lives in the
- * URL, so a reload or a shared link opens the same page. */
+/** One document, read page by page — `docs/documents.md`. The place of the page
+ * on screen lives in the URL, so a reload or a shared link opens the same page. */
 export const Route = createFileRoute('/documents/$documentId')({
 	component: DocumentRoute,
 	validateSearch: z.object({
@@ -41,20 +43,23 @@ function DocumentRoute() {
 	const queue = useScanQueue(documentId)
 	const chooser = useChooseScan(documentId)
 	const renamer = useRenameDocument(documentId)
+	const reorderer = useReorderPages(documentId)
+	const adding = useAddPages(documentId)
 	const deleted = useDeleteDocument()
 	const [confirming, setConfirming] = useState(false)
 
-	const shownPage = Math.min(page, Math.max(1, data.pages.length))
+	const place = Math.min(page, Math.max(1, data.pages.length))
 
 	return (
 		<Screen>
 			<DocumentView
+				adding={adding}
 				detail={data}
-				failure={chooser.failure ?? renamer.failure}
+				failure={chooser.failure ?? renamer.failure ?? reorderer.failure}
 				onChoose={chooser.choose}
 				onDelete={() => setConfirming(true)}
 				onRename={renamer.rename}
-				onPage={(next) =>
+				onPlace={(next) =>
 					void navigate({
 						search: (held) => {
 							const wanted = typeof next === 'function' ? next(held.page ?? 1) : next
@@ -63,7 +68,8 @@ function DocumentRoute() {
 						replace: true,
 					})
 				}
-				page={shownPage}
+				onReorder={reorderer.reorder}
+				place={place}
 				queue={queue}
 			/>
 			<Dialog

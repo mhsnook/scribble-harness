@@ -93,7 +93,9 @@ export const documentScanSchema = z.strictObject({
 export type DocumentScan = z.infer<typeof documentScanSchema>
 
 export const documentPageSchema = z.strictObject({
-	/** 1-based, as printed in a PDF viewer. */
+	/** The page's key, which its image and scans are stored under. It is the
+	 * upload order and never changes, so it is not the page's place: a document
+	 * lists its pages in reading order, and the place is the index there. */
 	page: z.number().int().positive(),
 	hasImage: z.boolean(),
 	/** The scan the reader shows. Null until the first scan lands, which the
@@ -124,6 +126,23 @@ export type NewDocument = z.infer<typeof newDocumentSchema>
 
 export const documentEditSchema = z.strictObject({ title: z.string().trim().min(1) })
 export type DocumentEdit = z.infer<typeof documentEditSchema>
+
+/** Every page key of the document, in the new reading order. */
+export const pageOrderSchema = z.strictObject({
+	pages: z.array(z.number().int().positive()).min(1),
+})
+
+/** `after` counts the pages that come before the new ones: 0 puts them first,
+ * and the page count puts them last. */
+export const newPagesSchema = z.strictObject({
+	after: z.number().int().nonnegative(),
+	count: z.number().int().positive().max(500),
+})
+export type NewPages = z.infer<typeof newPagesSchema>
+
+export const newPagesReplySchema = z.object({
+	pages: z.array(z.number().int().positive()),
+})
 
 export const scanRequestSchema = z.strictObject({
 	engine: scanEngineSchema.default(DEFAULT_ENGINE),

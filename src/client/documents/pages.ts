@@ -4,6 +4,12 @@
  * so it runs without a browser.
  */
 
+/** For a file input's `accept`. Extensions rather than `application/pdf,image/*`,
+ * because some file dialogs turn a list of types into a filter menu that opens
+ * on the first type and hides the rest. */
+export const imageExtensions = '.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif'
+export const pdfOrImageExtensions = `.pdf,${imageExtensions}`
+
 export type PickedFile = { name: string; type: string }
 
 export type UploadPlan<F extends PickedFile> =

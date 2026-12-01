@@ -4,6 +4,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Screen } from '../components/Frame'
 import { Loading } from '../components/Loading'
 import { DocumentList } from '../documents/DocumentList'
+import { FileDrop } from '../documents/FileDrop'
 import { documentsQuery, useUpload } from '../documents/useDocuments'
 
 /** The document library — `docs/documents.md`. */
@@ -22,19 +23,27 @@ function DocumentsRoute() {
 	const upload = useUpload()
 	const navigate = useNavigate()
 
+	const add = async (files: File[]) => {
+		const id = await upload.start(files)
+		if (id !== null) {
+			await navigate({ to: '/documents/$documentId', params: { documentId: id } })
+		}
+	}
+
 	return (
 		<Screen>
-			<DocumentList
-				documents={data}
-				failure={upload.failure}
-				onAdd={async (files) => {
-					const id = await upload.start(files)
-					if (id !== null) {
-						await navigate({ to: '/documents/$documentId', params: { documentId: id } })
-					}
-				}}
-				progress={upload.progress}
-			/>
+			<FileDrop
+				disabled={upload.progress.phase !== 'idle'}
+				label="Drop a PDF, or page images, to add a document"
+				onFiles={add}
+			>
+				<DocumentList
+					documents={data}
+					failure={upload.failure}
+					onAdd={add}
+					progress={upload.progress}
+				/>
+			</FileDrop>
 		</Screen>
 	)
 }

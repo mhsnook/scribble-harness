@@ -6,6 +6,7 @@ import {
 	documentDetailSchema,
 	documentListSchema,
 	documentReplySchema,
+	newPagesReplySchema,
 	pageReplySchema,
 } from '../../src/shared/document'
 
@@ -130,10 +131,10 @@ describe('page images', () => {
 		)
 	})
 
-	it('refuses a page past the end of the document', async () => {
+	it('refuses a page the document does not have', async () => {
 		const { id } = await created()
 
-		expect((await uploadImage(id, 4)).status).toBe(400)
+		expect((await uploadImage(id, 4)).status).toBe(404)
 	})
 
 	it('refuses a body that is not an image', async () => {
@@ -201,5 +202,99 @@ describe('deleting a document', () => {
 			n: number
 		}>()
 		expect(scans?.n).toBe(0)
+	})
+})
+
+function reorder(id: string, pages: number[]): Promise<Response> {
+	return SELF.fetch(`${base}/${id}/order`, {
+		method: 'PUT',
+		body: JSON.stringify({ pages }),
+		headers: { 'Content-Type': 'application/json' },
+	})
+}
+
+async function addPages(id: string, after: number, count: number): Promise<number[]> {
+	const response = await SELF.fetch(`${base}/${id}/pages`, {
+		method: 'POST',
+		body: JSON.stringify({ after, count }),
+		headers: { 'Content-Type': 'application/json' },
+	})
+	expect(response.status).toBe(201)
+
+	return newPagesReplySchema.parse(await response.json()).pages
+}
+
+const order = async (id: string) => (await detail(id)).pages.map((page) => page.page)
+
+describe('reordering pages', () => {
+	it('lists the pages in the new order, each keeping its scans', async () => {
+		const { id } = await created()
+		await uploadImage(id, 3)
+		await insertScan(id, 3, 'third', 'page three')
+
+		expect((await reorder(id, [3, 1, 2])).status).toBe(204)
+
+		const { pages } = await detail(id)
+		expect(pages.map((page) => page.page)).toEqual([3, 1, 2])
+		expect(pages[0].scans.map((scan) => scan.text)).toEqual(['page three'])
+	})
+
+	it('refuses an order that leaves a page out', async () => {
+		const { id } = await created()
+
+		expect((await reorder(id, [2, 1])).status).toBe(409)
+		expect(await order(id)).toEqual([1, 2, 3])
+	})
+
+	it('refuses an order that names a page twice', async () => {
+		const { id } = await created()
+
+		expect((await reorder(id, [1, 1, 2])).status).toBe(409)
+	})
+})
+
+describe('adding pages to a document', () => {
+	it('puts new pages at the end, under new keys', async () => {
+		const { id } = await created()
+
+		expect(await addPages(id, 3, 2)).toEqual([4, 5])
+		expect(await order(id)).toEqual([1, 2, 3, 4, 5])
+		expect((await detail(id)).document.pageCount).toBe(5)
+	})
+
+	it('puts new pages at the beginning', async () => {
+		const { id } = await created()
+		await addPages(id, 0, 1)
+
+		expect(await order(id)).toEqual([4, 1, 2, 3])
+	})
+
+	it('puts new pages after a page, counting places rather than keys', async () => {
+		const { id } = await created()
+		await reorder(id, [3, 2, 1])
+
+		await addPages(id, 1, 2)
+
+		expect(await order(id)).toEqual([3, 4, 5, 2, 1])
+	})
+
+	it('opens the new pages with no image until one is stored', async () => {
+		const { id } = await created()
+		const [added] = await addPages(id, 3, 1)
+
+		expect((await detail(id)).pages.at(-1)?.hasImage).toBe(false)
+		expect((await uploadImage(id, added)).status).toBe(204)
+		expect((await detail(id)).pages.at(-1)?.hasImage).toBe(true)
+	})
+
+	it('refuses a place past the end', async () => {
+		const { id } = await created()
+		const response = await SELF.fetch(`${base}/${id}/pages`, {
+			method: 'POST',
+			body: JSON.stringify({ after: 4, count: 1 }),
+			headers: { 'Content-Type': 'application/json' },
+		})
+
+		expect(response.status).toBe(400)
 	})
 })

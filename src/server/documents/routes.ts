@@ -7,7 +7,9 @@ import {
 	type DocumentScan,
 	documentEditSchema,
 	newDocumentSchema,
+	newPagesSchema,
 	pageChoiceSchema,
+	pageOrderSchema,
 	type ScanEngine,
 	scanRequestSchema,
 } from '../../shared/document'
@@ -28,7 +30,7 @@ type DocumentRow = {
 	updated_at: number
 }
 
-type PageRow = { page: number; chosen_scan_id: string | null }
+type PageRow = { page: number; chosen_scan_id: string | null; has_image: number }
 
 type ScanRow = {
 	id: string
@@ -89,7 +91,7 @@ async function readPage(
 	page: number,
 ): Promise<DocumentPage | null> {
 	const row = await env.DB.prepare(
-		'SELECT page, chosen_scan_id FROM document_page WHERE document_id = ? AND page = ?',
+		'SELECT page, chosen_scan_id, has_image FROM document_page WHERE document_id = ? AND page = ?',
 	)
 		.bind(id, page)
 		.first<PageRow>()
@@ -104,13 +106,23 @@ async function readPage(
 
 	return {
 		page,
-		hasImage: true,
+		hasImage: row.has_image === 1,
 		chosenScanId: row.chosen_scan_id,
 		scans: scans.results.map(toScan),
 	}
 }
 
 const pageParam = z.coerce.number().int().positive()
+
+/** Opens `count` page rows with no image, keyed after the highest page key, at
+ * positions `after + 1` onwards. The caller has already made room there. */
+function openPages(env: Env, id: string, firstKey: number, after: number, count: number) {
+	return env.DB.prepare(
+		`INSERT INTO document_page (document_id, page, position, has_image)
+		WITH RECURSIVE n (k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM n WHERE k < ?)
+		SELECT ?, ? + k - 1, ? + k, 0 FROM n`,
+	).bind(count, id, firstKey, after)
+}
 
 export const documentIndex = new Hono<Ctx>()
 
@@ -122,19 +134,21 @@ export const documentIndex = new Hono<Ctx>()
 		return c.json({ documents: rows.results.map(toEntry) })
 	})
 
-	/** Opens the row before any bytes arrive, so the upload can name its R2 keys
-	 * by the id. Page rows appear as their images land. */
+	/** Opens the row and one row per page before any bytes arrive, so the upload
+	 * can name its R2 keys by the id, and the reader can list a page whose image
+	 * is still on its way. */
 	.post('/', async (c) => {
 		const sent = newDocumentSchema.safeParse(await c.req.json().catch(() => ({})))
 		if (!sent.success) return c.json({ error: z.prettifyError(sent.error) }, 400)
 
 		const now = Date.now()
 		const id = crypto.randomUUID()
-		await c.env.DB.prepare(
-			'INSERT INTO document (id, title, page_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
-		)
-			.bind(id, sent.data.title, sent.data.pageCount, now, now)
-			.run()
+		await c.env.DB.batch([
+			c.env.DB.prepare(
+				'INSERT INTO document (id, title, page_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+			).bind(id, sent.data.title, sent.data.pageCount, now, now),
+			openPages(c.env, id, 1, 0, sent.data.pageCount),
+		])
 
 		const document = await readDocument(c.env, id)
 		if (document === null) return c.json({ error: 'The document was not created.' }, 500)
@@ -150,7 +164,7 @@ export const documentIndex = new Hono<Ctx>()
 
 		const [pages, scans] = await c.env.DB.batch([
 			c.env.DB.prepare(
-				'SELECT page, chosen_scan_id FROM document_page WHERE document_id = ? ORDER BY page',
+				'SELECT page, chosen_scan_id, has_image FROM document_page WHERE document_id = ? ORDER BY position',
 			).bind(id),
 			c.env.DB.prepare(
 				`SELECT id, page, engine, text, input_tokens, output_tokens, created_at
@@ -158,23 +172,17 @@ export const documentIndex = new Hono<Ctx>()
 			).bind(id),
 		])
 
-		const stored = new Map(
-			(pages.results as PageRow[]).map((row) => [row.page, row.chosen_scan_id]),
-		)
 		const byPage = new Map<number, ScanRow[]>()
 		for (const row of scans.results as ScanRow[]) {
 			byPage.set(row.page, [...(byPage.get(row.page) ?? []), row])
 		}
 
-		const detail: DocumentPage[] = Array.from({ length: document.pageCount }, (_, at) => {
-			const page = at + 1
-			return {
-				page,
-				hasImage: stored.has(page),
-				chosenScanId: stored.get(page) ?? null,
-				scans: (byPage.get(page) ?? []).map(toScan),
-			}
-		})
+		const detail: DocumentPage[] = (pages.results as PageRow[]).map((row) => ({
+			page: row.page,
+			hasImage: row.has_image === 1,
+			chosenScanId: row.chosen_scan_id,
+			scans: (byPage.get(row.page) ?? []).map(toScan),
+		}))
 
 		return c.json({ document, pages: detail })
 	})
@@ -251,11 +259,13 @@ export const documentIndex = new Hono<Ctx>()
 	.put('/:id/pages/:page/image', async (c) => {
 		const id = c.req.param('id')
 		const page = pageParam.safeParse(c.req.param('page'))
-		const document = await readDocument(c.env, id)
-		if (document === null) return c.json({ error: 'No document carries that id.' }, 404)
-		if (!page.success || page.data > document.pageCount) {
-			return c.json({ error: `The document has pages 1 to ${document.pageCount}.` }, 400)
-		}
+		if (!page.success) return c.json({ error: 'Pages are numbered from 1.' }, 400)
+		const opened = await c.env.DB.prepare(
+			'SELECT 1 FROM document_page WHERE document_id = ? AND page = ?',
+		)
+			.bind(id, page.data)
+			.first()
+		if (opened === null) return c.json({ error: 'That document has no such page.' }, 404)
 
 		const contentType = c.req.header('Content-Type') ?? ''
 		if (!contentType.startsWith('image/')) {
@@ -271,7 +281,7 @@ export const documentIndex = new Hono<Ctx>()
 		})
 		await c.env.DB.batch([
 			c.env.DB.prepare(
-				'INSERT INTO document_page (document_id, page) VALUES (?, ?) ON CONFLICT DO NOTHING',
+				'UPDATE document_page SET has_image = 1 WHERE document_id = ? AND page = ?',
 			).bind(id, page.data),
 			c.env.DB.prepare('UPDATE document SET updated_at = ? WHERE id = ?').bind(
 				Date.now(),
@@ -280,6 +290,81 @@ export const documentIndex = new Hono<Ctx>()
 		])
 
 		return c.body(null, 204)
+	})
+
+	/** Takes every page key in the new order, so a stale client cannot drop or
+	 * double a page by sending a partial list. */
+	.put('/:id/order', async (c) => {
+		const id = c.req.param('id')
+		const sent = pageOrderSchema.safeParse(await c.req.json().catch(() => ({})))
+		if (!sent.success) return c.json({ error: z.prettifyError(sent.error) }, 400)
+
+		const stored = await c.env.DB.prepare(
+			'SELECT page FROM document_page WHERE document_id = ?',
+		)
+			.bind(id)
+			.all<{ page: number }>()
+		const keys = new Set(stored.results.map((row) => row.page))
+		const sentKeys = new Set(sent.data.pages)
+		if (
+			keys.size === 0 ||
+			sentKeys.size !== sent.data.pages.length ||
+			sentKeys.size !== keys.size ||
+			sent.data.pages.some((page) => !keys.has(page))
+		) {
+			return c.json(
+				{ error: 'The new order names every page of the document once.' },
+				409,
+			)
+		}
+
+		await c.env.DB.batch([
+			c.env.DB.prepare(
+				`UPDATE document_page
+				SET position = (SELECT key + 1 FROM json_each(?) WHERE value = document_page.page)
+				WHERE document_id = ?`,
+			).bind(JSON.stringify(sent.data.pages), id),
+			c.env.DB.prepare('UPDATE document SET updated_at = ? WHERE id = ?').bind(
+				Date.now(),
+				id,
+			),
+		])
+
+		return c.body(null, 204)
+	})
+
+	/** Opens new pages with no image at a place in the order, and answers their
+	 * keys for the client to store images under. */
+	.post('/:id/pages', async (c) => {
+		const id = c.req.param('id')
+		const sent = newPagesSchema.safeParse(await c.req.json().catch(() => ({})))
+		if (!sent.success) return c.json({ error: z.prettifyError(sent.error) }, 400)
+
+		const held = await c.env.DB.prepare(
+			'SELECT COUNT(*) AS count, COALESCE(MAX(page), 0) AS last FROM document_page WHERE document_id = ?',
+		)
+			.bind(id)
+			.first<{ count: number; last: number }>()
+		if ((await readDocument(c.env, id)) === null || held === null) {
+			return c.json({ error: 'No document carries that id.' }, 404)
+		}
+		const { after, count } = sent.data
+		if (after > held.count) {
+			return c.json({ error: `The document has ${held.count} pages.` }, 400)
+		}
+
+		await c.env.DB.batch([
+			c.env.DB.prepare(
+				'UPDATE document_page SET position = position + ? WHERE document_id = ? AND position > ?',
+			).bind(count, id, after),
+			openPages(c.env, id, held.last + 1, after, count),
+			c.env.DB.prepare(
+				'UPDATE document SET page_count = page_count + ?, updated_at = ? WHERE id = ?',
+			).bind(count, Date.now(), id),
+		])
+
+		const pages = Array.from({ length: count }, (_, at) => held.last + 1 + at)
+		return c.json({ pages }, 201)
 	})
 
 	.get('/:id/pages/:page/image', async (c) => {

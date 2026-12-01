@@ -12,8 +12,9 @@ built.
   `documents/{id}/pages/{n}`.
 - **D1, `migrations/0002_documents.sql`:**
   - `document` holds one row per PDF.
-  - `document_page` holds one row per page whose image is stored, and the id of the scan
-    the reader shows.
+  - `document_page` holds one row per page from the moment the page is opened. Each row has
+    the page's key, its `position` in reading order, whether its image is stored yet, and
+    the id of the scan the reader shows.
   - `document_scan` holds every scan of every page. A new scan never replaces an old one.
 
 Create the bucket once before the first deploy:
@@ -43,6 +44,32 @@ PDF.
 3. Draws and stores each page image, three at a time.
 
 If the tab closes partway, the stored pages stay, and the reader marks the rest "no image".
+The writer can add the missing ones back with **+ add pages**.
+
+## Page keys and places
+
+A page has two numbers:
+
+- **Its key** (`page`) is what its image and scans are stored under. Keys follow upload
+  order, and a page never changes key.
+- **Its place** is where it sits in reading order, counted from 1. The reader, the page
+  list, and the `?page=` search param all use places.
+
+Reordering rewrites `position` only, so it never moves a file in R2 or a scan in D1.
+`PUT /api/documents/:id/order` takes every key in the new order and refuses a list that
+leaves a page out or names one twice.
+
+## Reordering and adding pages
+
+- **Reorder:** drag a page's grip in the page list, or focus the grip and use Space and the
+  arrow keys. The order saves at once, and the page on screen follows its new place.
+- **Add images to an open document:** drop them on the document screen, or use
+  **+ add pages** under the page list. A dialog asks where they go: at the end, at the
+  beginning, after page N, or before page N. `POST /api/documents/:id/pages` opens the new
+  rows under new keys, then the client stores their images. A PDF dropped on a document is
+  refused, because a document has at most one source PDF.
+- **Drop onto the Documents list:** a dropped PDF or stack of images becomes a new document,
+  the same as picking files.
 
 ## Scanning
 

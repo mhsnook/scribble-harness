@@ -6,6 +6,8 @@ import {
 	documentListSchema,
 	documentReplySchema,
 	type NewDocument,
+	newPagesReplySchema,
+	type NewPages,
 	pageReplySchema,
 	type ScanEngine,
 } from '../../shared/document'
@@ -37,6 +39,17 @@ export async function renameDocument(id: string, title: string): Promise<Documen
 	return documentReplySchema.parse(
 		await send(documentUrl(id), { method: 'PATCH', json: { title } }),
 	).document
+}
+
+export async function reorderPages(id: string, pages: readonly number[]): Promise<void> {
+	await send(`${documentUrl(id)}/order`, { method: 'PUT', json: { pages } })
+}
+
+/** Answers the keys of the new pages, in order. */
+export async function addPages(id: string, sent: NewPages): Promise<number[]> {
+	const answer = await send(`${documentUrl(id)}/pages`, { method: 'POST', json: sent })
+
+	return newPagesReplySchema.parse(answer).pages
 }
 
 export async function deleteDocument(id: string): Promise<void> {

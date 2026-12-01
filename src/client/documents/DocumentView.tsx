@@ -1,4 +1,21 @@
-import { Sparkles } from 'lucide-react'
+import {
+	closestCenter,
+	DndContext,
+	type DragEndEvent,
+	KeyboardSensor,
+	PointerSensor,
+	useSensor,
+	useSensors,
+} from '@dnd-kit/core'
+import {
+	arrayMove,
+	SortableContext,
+	sortableKeyboardCoordinates,
+	useSortable,
+	verticalListSortingStrategy,
+} from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
+import { GripVertical, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import {
@@ -20,18 +37,29 @@ import { Notice } from '../components/Notice'
 import { BackLink, TitleBar } from '../components/TitleBar'
 import { cx } from '../lib/cx'
 import { dateAndTime } from '../lib/when'
+import { AddPagesDialog } from './AddPagesDialog'
 import { pageImageUrl } from './api'
-import type { ScanQueue } from './useDocuments'
+import { FileDrop } from './FileDrop'
+import { imageExtensions, planUpload } from './pages'
+import type { PageAdding, ScanQueue } from './useDocuments'
 
 /** One document, a page at a time: the page image beside the text a scan read
- * off it. */
+ * off it.
+ *
+ * A page has two numbers. Its key (`DocumentPage.page`) is what its image and
+ * scans are stored under, and never changes. Its place is where it sits in the
+ * reading order, counted from 1, and is what the writer sees and the URL holds. */
 
 export interface DocumentViewProps {
 	detail: DocumentDetail
-	page: number
-	/** A page number, or a step from the current page. The caller clamps it to
-	 * the document. */
-	onPage: (page: number | ((current: number) => number)) => void
+	/** The place of the page on screen. */
+	place: number
+	/** A place, or a step from the current place. The caller clamps it to the
+	 * document. */
+	onPlace: (place: number | ((current: number) => number)) => void
+	/** Every page key, in the new reading order. */
+	onReorder: (keys: number[]) => void
+	adding: PageAdding
 	queue: ScanQueue
 	onChoose: (page: number, scanId: string) => void
 	onDelete: () => void
@@ -41,8 +69,10 @@ export interface DocumentViewProps {
 
 export function DocumentView({
 	detail,
-	page,
-	onPage,
+	place,
+	onPlace,
+	onReorder,
+	adding,
 	queue,
 	onChoose,
 	onDelete,
@@ -52,7 +82,30 @@ export function DocumentView({
 	const { document, pages } = detail
 	const [engine, setEngine] = useState<ScanEngine>(DEFAULT_ENGINE)
 	const [selected, setSelected] = useState<ReadonlySet<number>>(new Set())
-	const current = pages[page - 1]
+	const [dropped, setDropped] = useState<File[] | null>(null)
+	const [refusal, setRefusal] = useState<string | null>(null)
+	const current = pages[place - 1]
+
+	const offer = (files: File[]) => {
+		const plan = planUpload(files)
+		if (plan.kind === 'images') {
+			setRefusal(null)
+			setDropped(plan.files)
+		} else {
+			setRefusal(
+				plan.kind === 'pdf'
+					? 'Only images can be added to a document. Add a PDF from the Documents list.'
+					: plan.reason,
+			)
+		}
+	}
+
+	const reorder = (keys: number[]) => {
+		onReorder(keys)
+		// Follows the page on screen to its new place, so a drag never swaps
+		// the page out from under the writer.
+		if (current !== undefined) onPlace(keys.indexOf(current.page) + 1)
+	}
 
 	const unscanned = pages
 		.filter((one) => one.hasImage && one.scans.length === 0)
@@ -80,12 +133,12 @@ export function DocumentView({
 				return
 			// Steps from the URL's page rather than this render's, so two quick
 			// presses move two pages.
-			if (event.key === 'ArrowLeft') onPage((current) => current - 1)
-			if (event.key === 'ArrowRight') onPage((current) => current + 1)
+			if (event.key === 'ArrowLeft') onPlace((held) => held - 1)
+			if (event.key === 'ArrowRight') onPlace((held) => held + 1)
 		}
 		window.addEventListener('keydown', flip)
 		return () => window.removeEventListener('keydown', flip)
-	}, [onPage])
+	}, [onPlace])
 
 	return (
 		<>
@@ -126,38 +179,63 @@ export function DocumentView({
 					</>
 				}
 			/>
-			<FrameBody row>
-				<PageRail
-					current={page}
-					failures={queue.failures}
-					onPage={onPage}
-					onToggle={toggle}
-					pages={pages}
-					queued={queue.queued}
-					running={queue.running}
-					selected={selected}
-				/>
-				{current === undefined ? null : (
-					<>
-						<section className="flex min-w-0 flex-1 flex-col border-r border-rule bg-sunk">
-							<PageImage documentId={document.id} page={current} />
-						</section>
-						<section className="flex min-w-0 flex-1 flex-col bg-surface">
-							<PageText
-								engine={engine}
-								failure={queue.failures.get(current.page) ?? failure}
-								onChoose={(scanId) => onChoose(current.page, scanId)}
-								onDelete={onDelete}
-								onScan={() => queue.add([current.page], engine)}
-								page={current}
-								scanning={
-									queue.running.has(current.page) || queue.queued.includes(current.page)
-								}
-							/>
-						</section>
-					</>
-				)}
-			</FrameBody>
+			<FileDrop
+				disabled={adding.progress !== null}
+				label="Drop images to add them as pages"
+				onFiles={offer}
+			>
+				<FrameBody row>
+					<PageRail
+						adding={adding.progress}
+						current={place}
+						failures={queue.failures}
+						onAddFiles={offer}
+						onPlace={onPlace}
+						onReorder={reorder}
+						onToggle={toggle}
+						pages={pages}
+						queued={queue.queued}
+						running={queue.running}
+						selected={selected}
+					/>
+					{current === undefined ? null : (
+						<>
+							<section className="flex min-w-0 flex-1 flex-col border-r border-rule bg-sunk">
+								<PageImage documentId={document.id} page={current} place={place} />
+							</section>
+							<section className="flex min-w-0 flex-1 flex-col bg-surface">
+								<PageText
+									engine={engine}
+									failure={
+										queue.failures.get(current.page) ??
+										refusal ??
+										adding.failure ??
+										failure
+									}
+									onChoose={(scanId) => onChoose(current.page, scanId)}
+									onDelete={onDelete}
+									onScan={() => queue.add([current.page], engine)}
+									page={current}
+									place={place}
+									scanning={
+										queue.running.has(current.page) || queue.queued.includes(current.page)
+									}
+								/>
+							</section>
+						</>
+					)}
+				</FrameBody>
+			</FileDrop>
+			<AddPagesDialog
+				current={place}
+				files={dropped}
+				onAdd={(after) => {
+					if (dropped !== null) void adding.add(dropped, after)
+					setDropped(null)
+				}}
+				onCancel={() => setDropped(null)}
+				pageCount={pages.length}
+			/>
 		</>
 	)
 }
@@ -195,80 +273,175 @@ function TitleInput({
 	)
 }
 
-function PageRail({
-	pages,
-	current,
-	selected,
-	running,
-	queued,
-	failures,
-	onPage,
-	onToggle,
-}: {
-	pages: readonly DocumentPage[]
-	current: number
+type PageMarks = {
 	selected: ReadonlySet<number>
 	running: ReadonlySet<number>
 	queued: readonly number[]
 	failures: ReadonlyMap<number, string>
-	onPage: (page: number) => void
-	onToggle: (page: number) => void
-}) {
-	const active = useRef<HTMLLIElement>(null)
+}
 
-	useEffect(() => {
-		active.current?.scrollIntoView({ block: 'nearest' })
-	}, [current])
+/** The page list. Rows reorder by dragging their grip, or by focusing the grip
+ * and using Space and the arrow keys. */
+function PageRail({
+	pages,
+	current,
+	adding,
+	onPlace,
+	onReorder,
+	onToggle,
+	onAddFiles,
+	...marks
+}: PageMarks & {
+	pages: readonly DocumentPage[]
+	current: number
+	adding: PageAdding['progress']
+	onPlace: (place: number) => void
+	onReorder: (keys: number[]) => void
+	onToggle: (key: number) => void
+	onAddFiles: (files: File[]) => void
+}) {
+	const keys = pages.map((page) => page.page)
+	const sensors = useSensors(
+		// A short travel before a drag starts, so a click on a row still selects it.
+		useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+		useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+	)
+
+	const dropped = ({ active, over }: DragEndEvent) => {
+		if (over === null || active.id === over.id) return
+		onReorder(
+			arrayMove(keys, keys.indexOf(Number(active.id)), keys.indexOf(Number(over.id))),
+		)
+	}
 
 	return (
 		<nav
 			aria-label="Pages"
-			className="w-36 shrink-0 overflow-y-auto border-r border-edge bg-sunk py-1"
+			className="flex w-40 shrink-0 flex-col border-r border-edge bg-sunk"
 		>
-			<ol>
-				{pages.map((one) => {
-					const state = failures.has(one.page)
-						? 'failed'
-						: running.has(one.page)
-							? 'scanning'
-							: queued.includes(one.page)
-								? 'waiting'
-								: one.scans.length > 0
-									? 'scanned'
-									: one.hasImage
-										? 'unscanned'
-										: 'missing'
-
-					return (
-						<li
-							className={cx(
-								'flex items-center gap-2 px-2 py-1',
-								one.page === current ? 'bg-hush' : 'hover:bg-hush/60',
-							)}
-							key={one.page}
-							ref={one.page === current ? active : undefined}
-						>
-							<input
-								aria-label={`Select page ${one.page}`}
-								checked={selected.has(one.page)}
-								className="accent-green"
-								disabled={!one.hasImage}
-								onChange={() => onToggle(one.page)}
-								type="checkbox"
+			<DndContext
+				collisionDetection={closestCenter}
+				onDragEnd={dropped}
+				sensors={sensors}
+			>
+				<SortableContext items={keys} strategy={verticalListSortingStrategy}>
+					<ol className="min-h-0 flex-1 overflow-y-auto py-1">
+						{pages.map((page, at) => (
+							<PageRow
+								current={at + 1 === current}
+								key={page.page}
+								marks={marks}
+								onPlace={() => onPlace(at + 1)}
+								onToggle={() => onToggle(page.page)}
+								page={page}
+								place={at + 1}
 							/>
-							<button
-								className="flex flex-1 items-center justify-between text-left text-13 text-ink"
-								onClick={() => onPage(one.page)}
-								type="button"
-							>
-								<span>p. {one.page}</span>
-								<PageState state={state} />
-							</button>
-						</li>
-					)
-				})}
-			</ol>
+						))}
+					</ol>
+				</SortableContext>
+			</DndContext>
+			<div className="shrink-0 border-t border-rule p-2">
+				{adding === null ? (
+					<label className="block cursor-pointer rounded px-1 py-0.5 text-12 text-muted hover:text-ink">
+						+ add pages
+						<input
+							accept={imageExtensions}
+							className="sr-only"
+							multiple
+							onChange={(event) => {
+								const files = [...(event.target.files ?? [])]
+								event.target.value = ''
+								if (files.length > 0) onAddFiles(files)
+							}}
+							type="file"
+						/>
+					</label>
+				) : (
+					<p className="px-1 text-12 text-muted">
+						Adding page {adding.done} of {adding.total}…
+					</p>
+				)}
+			</div>
 		</nav>
+	)
+}
+
+function PageRow({
+	page,
+	place,
+	current,
+	marks,
+	onPlace,
+	onToggle,
+}: {
+	page: DocumentPage
+	place: number
+	current: boolean
+	marks: PageMarks
+	onPlace: () => void
+	onToggle: () => void
+}) {
+	const sortable = useSortable({ id: page.page })
+	const row = useRef<HTMLLIElement | null>(null)
+
+	useEffect(() => {
+		if (current) row.current?.scrollIntoView({ block: 'nearest' })
+	}, [current])
+
+	const state = marks.failures.has(page.page)
+		? 'failed'
+		: marks.running.has(page.page)
+			? 'scanning'
+			: marks.queued.includes(page.page)
+				? 'waiting'
+				: page.scans.length > 0
+					? 'scanned'
+					: page.hasImage
+						? 'unscanned'
+						: 'missing'
+
+	return (
+		<li
+			className={cx(
+				'flex items-center gap-1.5 px-1.5 py-1',
+				current ? 'bg-hush' : 'hover:bg-hush/60',
+				sortable.isDragging && 'relative z-10 bg-surface shadow-frame',
+			)}
+			ref={(node) => {
+				row.current = node
+				sortable.setNodeRef(node)
+			}}
+			style={{
+				transform: CSS.Translate.toString(sortable.transform),
+				transition: sortable.transition,
+			}}
+		>
+			<button
+				aria-label={`Move page ${place}`}
+				className="cursor-grab touch-none text-faint hover:text-ink active:cursor-grabbing"
+				type="button"
+				{...sortable.attributes}
+				{...sortable.listeners}
+			>
+				<GripVertical aria-hidden className="size-3.5" />
+			</button>
+			<input
+				aria-label={`Select page ${place}`}
+				checked={marks.selected.has(page.page)}
+				className="accent-green"
+				disabled={!page.hasImage}
+				onChange={onToggle}
+				type="checkbox"
+			/>
+			<button
+				className="flex flex-1 items-center justify-between text-left text-13 text-ink"
+				onClick={onPlace}
+				type="button"
+			>
+				<span>p. {place}</span>
+				<PageState state={state} />
+			</button>
+		</li>
 	)
 }
 
@@ -298,11 +471,19 @@ function PageState({ state }: { state: keyof typeof stateLabel }) {
 	)
 }
 
-function PageImage({ documentId, page }: { documentId: string; page: DocumentPage }) {
+function PageImage({
+	documentId,
+	page,
+	place,
+}: {
+	documentId: string
+	page: DocumentPage
+	place: number
+}) {
 	if (!page.hasImage) {
 		return (
 			<EmptySlot className="m-4">
-				This page's image wasn't stored. Add the PDF again to store it.
+				This page has no image yet. If the upload stopped, add the page again.
 			</EmptySlot>
 		)
 	}
@@ -310,7 +491,7 @@ function PageImage({ documentId, page }: { documentId: string; page: DocumentPag
 	return (
 		<div className="min-h-0 flex-1 overflow-auto p-3">
 			<img
-				alt={`Page ${page.page} as scanned`}
+				alt={`Page ${place} as scanned`}
 				className="mx-auto w-full max-w-[44rem] border border-rule bg-surface shadow-frame"
 				src={pageImageUrl(documentId, page.page)}
 			/>
@@ -320,6 +501,7 @@ function PageImage({ documentId, page }: { documentId: string; page: DocumentPag
 
 function PageText({
 	page,
+	place,
 	engine,
 	scanning,
 	failure,
@@ -328,6 +510,7 @@ function PageText({
 	onDelete,
 }: {
 	page: DocumentPage
+	place: number
 	engine: ScanEngine
 	scanning: boolean
 	failure: string | null
@@ -341,7 +524,7 @@ function PageText({
 		<>
 			<div className="flex shrink-0 flex-col gap-2 border-b border-rule px-4 py-2">
 				<div className="flex items-center gap-2">
-					<span className="text-13 font-medium text-ink">Page {page.page}</span>
+					<span className="text-13 font-medium text-ink">Page {place}</span>
 					<Button
 						className="ml-auto"
 						disabled={!page.hasImage || scanning}

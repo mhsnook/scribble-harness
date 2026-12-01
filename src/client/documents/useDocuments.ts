@@ -11,8 +11,10 @@ import { failureText } from '../lib/failure'
 import {
 	chooseScan,
 	createDocument,
+	addPages,
 	deleteDocument,
 	renameDocument,
+	reorderPages,
 	fetchDocument,
 	fetchDocuments,
 	scanPage,
@@ -69,6 +71,26 @@ export type Upload = {
  * thread, so more than a few in flight only queues requests. */
 const uploadLanes = 3
 
+/** Draws and stores one image per page key, a few at a time. `draw` takes the
+ * index into `keys`. */
+async function storePages(
+	id: string,
+	keys: readonly number[],
+	draw: (at: number) => Promise<Blob>,
+	onStored: (done: number) => void,
+): Promise<void> {
+	let next = 0
+	let done = 0
+	const lane = async () => {
+		while (next < keys.length) {
+			const at = next++
+			await uploadPageImage(id, keys[at], await draw(at))
+			onStored(++done)
+		}
+	}
+	await Promise.all(Array.from({ length: uploadLanes }, lane))
+}
+
 /** Adds a document from one PDF or a stack of images: opens the row, stores the
  * PDF if there is one, then draws and stores each page image. Answers the new
  * id, or null when it failed. */
@@ -91,26 +113,22 @@ export function useUpload(): Upload {
 			const pdf = plan.kind === 'pdf' ? await openPdf(plan.file) : null
 			const images = plan.kind === 'images' ? plan.files : []
 			const total = pdf === null ? images.length : pdf.numPages
-			const draw = (page: number) =>
-				pdf === null ? renderImage(images[page - 1]) : renderPage(pdf, page)
 
 			const document = await createDocument({ title: name, pageCount: total })
 			await client.invalidateQueries({ queryKey: documentsKey, exact: true })
 			if (plan.kind === 'pdf') await uploadSource(document.id, plan.file)
 
-			let next = 1
-			let done = 0
-			setProgress({ phase: 'uploading', name, done, total })
-			const lane = async () => {
-				while (next <= total) {
-					const page = next++
-					await uploadPageImage(document.id, page, await draw(page))
-					done += 1
-					setProgress({ phase: 'uploading', name, done, total })
-				}
+			setProgress({ phase: 'uploading', name, done: 0, total })
+			try {
+				await storePages(
+					document.id,
+					Array.from({ length: total }, (_, at) => at + 1),
+					(at) => (pdf === null ? renderImage(images[at]) : renderPage(pdf, at + 1)),
+					(done) => setProgress({ phase: 'uploading', name, done, total }),
+				)
+			} finally {
+				await pdf?.loadingTask.destroy()
 			}
-			await Promise.all(Array.from({ length: uploadLanes }, lane))
-			await pdf?.loadingTask.destroy()
 
 			await client.invalidateQueries({ queryKey: documentsKey })
 			setProgress({ phase: 'idle' })
@@ -126,6 +144,81 @@ export function useUpload(): Upload {
 		progress,
 		failure: failureText("That document didn't upload.", error),
 		start,
+	}
+}
+
+export type PageAdding = {
+	/** Pages stored so far, out of `total`, while images are being added. */
+	progress: { done: number; total: number } | null
+	failure: string | null
+	/** `after` counts the pages the new ones go after: 0 is the beginning. */
+	add: (images: readonly File[], after: number) => Promise<void>
+}
+
+/** Adds images to an open document, as new pages at a place in its order. */
+export function useAddPages(id: string): PageAdding {
+	const client = useQueryClient()
+	const [progress, setProgress] = useState<PageAdding['progress']>(null)
+	const [error, setError] = useState<unknown>(null)
+	const detail = documentQuery(id).queryKey
+
+	const add = async (images: readonly File[], after: number) => {
+		setError(null)
+		const plan = planUpload(images)
+		if (plan.kind !== 'images') {
+			setError(
+				new Error(
+					plan.kind === 'refused'
+						? plan.reason
+						: 'Only images can be added to a document.',
+				),
+			)
+			return
+		}
+
+		const total = plan.files.length
+		setProgress({ done: 0, total })
+		try {
+			const keys = await addPages(id, { after, count: total })
+			await client.invalidateQueries({ queryKey: detail })
+			await storePages(
+				id,
+				keys,
+				(at) => renderImage(plan.files[at]),
+				(done) => setProgress({ done, total }),
+			)
+		} catch (thrown) {
+			setError(thrown)
+		} finally {
+			setProgress(null)
+			await client.invalidateQueries({ queryKey: documentsKey })
+		}
+	}
+
+	return { progress, failure: failureText("Those pages didn't add.", error), add }
+}
+
+/** Moves pages in the cached order first, so a drag lands at once, and reads
+ * the document back when the server refuses. */
+export function useReorderPages(id: string) {
+	const client = useQueryClient()
+	const detail = documentQuery(id).queryKey
+
+	const reordered = useMutation({
+		mutationFn: (keys: readonly number[]) => reorderPages(id, keys),
+		onMutate: (keys) => {
+			client.setQueryData<DocumentDetail>(detail, (held) => {
+				if (held === undefined) return held
+				const byKey = new Map(held.pages.map((page) => [page.page, page]))
+				return { ...held, pages: keys.flatMap((key) => byKey.get(key) ?? []) }
+			})
+		},
+		onError: () => client.invalidateQueries({ queryKey: detail }),
+	})
+
+	return {
+		reorder: (keys: readonly number[]) => reordered.mutate(keys),
+		failure: failureText("That order didn't save.", reordered.error),
 	}
 }
 

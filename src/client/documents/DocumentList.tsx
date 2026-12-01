@@ -9,6 +9,7 @@ import { Notice } from '../components/Notice'
 import { ProgressBar } from '../components/ProgressBar'
 import { BackLink, TitleBar } from '../components/TitleBar'
 import { shortDate } from '../lib/when'
+import { pdfOrImageExtensions } from './pages'
 import type { UploadProgress } from './useDocuments'
 
 /** The document library: every PDF the writer has added, and the way to add one. */
@@ -44,7 +45,7 @@ export function DocumentList({
 					>
 						+ add document
 						<input
-							accept="application/pdf,image/*"
+							accept={pdfOrImageExtensions}
 							className="sr-only"
 							disabled={busy}
 							multiple

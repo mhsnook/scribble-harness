@@ -7,10 +7,10 @@ import { z } from 'zod'
  */
 
 /** The models a page can be scanned with. The first is the default. */
-export const scanEngineSchema = z.enum(['moondream', 'gemma', 'kimi'])
+export const scanEngineSchema = z.enum(['gemma', 'moondream', 'kimi'])
 export type ScanEngine = z.infer<typeof scanEngineSchema>
 
-export const DEFAULT_ENGINE: ScanEngine = 'moondream'
+export const DEFAULT_ENGINE: ScanEngine = 'gemma'
 
 /** What the client shows for an engine. The model behind it is named in
  * `src/server/llm/vision.ts`, and only there. */
@@ -22,15 +22,15 @@ type EngineInfo = {
 }
 
 export const ENGINES: Record<ScanEngine, EngineInfo> = {
-	moondream: {
-		label: 'Moondream 3.1',
-		inputPrice: 0.3,
-		outputPrice: 1,
-	},
 	gemma: {
 		label: 'Gemma 4 26B',
 		inputPrice: 0.1,
 		outputPrice: 0.3,
+	},
+	moondream: {
+		label: 'Moondream 3.1',
+		inputPrice: 0.3,
+		outputPrice: 1,
 	},
 	kimi: {
 		label: 'Kimi K2.6',

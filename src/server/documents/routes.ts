@@ -134,14 +134,39 @@ const pageParams = paramsOf(
 const noDocument = { error: 'No document carries that id.' }
 const noPage = { error: 'That document has no such page.' }
 
-/** Opens `count` page rows with no image, under keys from `firstKey`, at
- * positions `after + 1` onwards. The caller has already made room there. */
-function openPages(env: Env, id: string, firstKey: number, after: number, count: number) {
-	return env.DB.prepare(
-		`INSERT INTO document_page (document_id, page, position, has_image)
-		WITH RECURSIVE n (k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM n WHERE k < ?)
-		SELECT ?, ? + k - 1, ? + k, 0 FROM n`,
-	).bind(count, id, firstKey, after)
+/**
+ * Opens `count` page rows with no image right after the page with key
+ * `afterPage`, or first when it is null, under keys taken from the document's
+ * `next_page` counter. The first statement reads the first new key. The
+ * statements must run in one batch, because each reads what the one before it
+ * left.
+ */
+function openPages(env: Env, id: string, afterPage: number | null, count: number) {
+	const anchor = `COALESCE((SELECT position FROM document_page WHERE document_id = ?1 AND page = ?2), 0)`
+
+	return [
+		env.DB.prepare('SELECT next_page AS first FROM document WHERE id = ?').bind(id),
+		env.DB.prepare(
+			`UPDATE document_page SET position = position + ?3
+			WHERE document_id = ?1 AND position > ${anchor}`,
+		).bind(id, afterPage, count),
+		env.DB.prepare(
+			`INSERT INTO document_page (document_id, page, position, has_image)
+			WITH RECURSIVE n (k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM n WHERE k < ?3)
+			SELECT ?1, (SELECT next_page FROM document WHERE id = ?1) + k - 1, ${anchor} + k, 0 FROM n`,
+		).bind(id, afterPage, count),
+		env.DB.prepare('UPDATE document SET next_page = next_page + ? WHERE id = ?').bind(
+			count,
+			id,
+		),
+	] as const
+}
+
+/** The new keys, from the first statement of an `openPages` batch. */
+function openedKeys(first: D1Result, count: number): number[] {
+	const [row] = first.results as { first: number }[]
+
+	return Array.from({ length: count }, (_, at) => row.first + at)
 }
 
 const touch = (env: Env, id: string, now = Date.now()) =>
@@ -169,7 +194,7 @@ export const documentIndex = new Hono<{ Bindings: Env }>()
 			c.env.DB.prepare(
 				'INSERT INTO document (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)',
 			).bind(id, title, now, now),
-			openPages(c.env, id, 1, 0, pageCount),
+			...openPages(c.env, id, null, pageCount),
 		])
 
 		const document: DocumentEntry = {
@@ -352,33 +377,21 @@ export const documentIndex = new Hono<{ Bindings: Env }>()
 		const { id } = c.req.valid('param')
 		const { afterPage, count } = c.req.valid('json')
 
-		const held = await c.env.DB.prepare(
-			`SELECT COUNT(*) AS count, COALESCE(MAX(page), 0) AS last,
-				(SELECT position FROM document_page WHERE document_id = ?1 AND page = ?2) AS anchor
-			FROM document_page WHERE document_id = ?1`,
+		const found = await c.env.DB.prepare(
+			`SELECT EXISTS (SELECT 1 FROM document WHERE id = ?1) AS document,
+				EXISTS (SELECT 1 FROM document_page WHERE document_id = ?1 AND page = ?2) AS page`,
 		)
 			.bind(id, afterPage)
-			.first<{ count: number; last: number; anchor: number | null }>()
-		if (held === null || held.count === 0) return c.json(noDocument, 404)
-		if (afterPage !== null && held.anchor === null) return c.json(noPage, 404)
-		const after = held.anchor ?? 0
+			.first<{ document: number; page: number }>()
+		if (found?.document !== 1) return c.json(noDocument, 404)
+		if (afterPage !== null && found.page !== 1) return c.json(noPage, 404)
 
-		try {
-			await c.env.DB.batch([
-				c.env.DB.prepare(
-					'UPDATE document_page SET position = position + ? WHERE document_id = ? AND position > ?',
-				).bind(count, id, after),
-				openPages(c.env, id, held.last + 1, after, count),
-				touch(c.env, id),
-			])
-		} catch {
-			// The batch rolls back whole. It fails here when another request took
-			// the same new keys between the read above and this write.
-			return c.json({ error: 'The document changed while adding pages. Try again.' }, 409)
-		}
+		const [first] = await c.env.DB.batch([
+			...openPages(c.env, id, afterPage, count),
+			touch(c.env, id),
+		])
 
-		const pages = Array.from({ length: count }, (_, at) => held.last + 1 + at)
-		return c.json({ pages }, 201)
+		return c.json({ pages: openedKeys(first, count) }, 201)
 	})
 
 	/** Runs the model inside the request, because one page answers in seconds. A
@@ -433,6 +446,33 @@ export const documentIndex = new Hono<{ Bindings: Env }>()
 		])
 
 		return c.json({ page: toPages(pages, scans)[0] }, 201)
+	})
+
+	/** Takes the page out of the document, closes up the order behind it, and
+	 * deletes its image and scans. Its key is never handed out again. */
+	.delete('/:id/pages/:page', pageParams, async (c) => {
+		const { id, page } = c.req.valid('param')
+		const removed = await c.env.DB.batch([
+			// Closes the gap first, because it reads the position of the row the
+			// next statement deletes.
+			c.env.DB.prepare(
+				`UPDATE document_page SET position = position - 1
+				WHERE document_id = ?1 AND position >
+					(SELECT position FROM document_page WHERE document_id = ?1 AND page = ?2)`,
+			).bind(id, page),
+			c.env.DB.prepare(
+				'DELETE FROM document_scan WHERE document_id = ? AND page = ?',
+			).bind(id, page),
+			c.env.DB.prepare(
+				'DELETE FROM document_page WHERE document_id = ? AND page = ?',
+			).bind(id, page),
+			touch(c.env, id),
+		])
+		if (removed[2].meta.changes === 0) return c.json(noPage, 404)
+
+		await c.env.DOCUMENTS.delete(imageKey(id, page))
+
+		return c.body(null, 204)
 	})
 
 	.patch('/:id/pages/:page', pageParams, jsonOf(pageChoiceSchema), async (c) => {

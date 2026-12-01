@@ -6,18 +6,24 @@ import {
 } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 
-import type { DocumentDetail, DocumentPage, ScanEngine } from '../../shared/document'
+import type {
+	DocumentDetail,
+	DocumentEntry,
+	DocumentPage,
+	ScanEngine,
+} from '../../shared/document'
 import { failureText } from '../lib/failure'
 import {
 	chooseScan,
 	createDocument,
 	addPages,
 	deleteDocument,
+	deletePage,
 	renameDocument,
 	reorderPages,
+	scanPage,
 	fetchDocument,
 	fetchDocuments,
-	scanPage,
 	uploadPageImage,
 	uploadSource,
 } from './api'
@@ -262,22 +268,52 @@ export function useDeleteDocument() {
 	})
 }
 
-export function useRenameDocument(id: string) {
+/** Renaming any document, from the list or from its own screen. */
+export function useRenameDocument() {
 	const client = useQueryClient()
 
 	const renamed = useMutation({
-		mutationFn: (title: string) => renameDocument(id, title),
+		mutationFn: ({ id, title }: { id: string; title: string }) =>
+			renameDocument(id, title),
 		onSuccess: (document) => {
-			client.setQueryData<DocumentDetail>(documentQuery(id).queryKey, (held) =>
+			client.setQueryData<DocumentDetail>(documentQuery(document.id).queryKey, (held) =>
 				held === undefined ? held : { ...held, document },
 			)
-			return client.invalidateQueries({ queryKey: documentsKey, exact: true })
+			client.setQueryData<DocumentEntry[]>(documentsKey, (held) =>
+				held?.map((one) => (one.id === document.id ? document : one)),
+			)
 		},
 	})
 
 	return {
-		rename: (title: string) => renamed.mutate(title),
+		rename: (id: string, title: string) => renamed.mutate({ id, title }),
 		failure: failureText("That name didn't save.", renamed.error),
+	}
+}
+
+/** Takes a page out of the cached order first, so it leaves the list at once,
+ * and reads the document back when the server refuses. */
+export function useDeletePage(id: string) {
+	const client = useQueryClient()
+	const detail = documentQuery(id).queryKey
+
+	const removed = useMutation({
+		mutationFn: (key: number) => deletePage(id, key),
+		onMutate: async (key) => {
+			await client.cancelQueries({ queryKey: detail })
+			client.setQueryData<DocumentDetail>(detail, (held) =>
+				held === undefined
+					? held
+					: { ...held, pages: held.pages.filter((page) => page.page !== key) },
+			)
+		},
+		onError: () => client.invalidateQueries({ queryKey: detail }),
+		onSettled: () => client.invalidateQueries({ queryKey: documentsKey, exact: true }),
+	})
+
+	return {
+		remove: (key: number) => removed.mutate(key),
+		failure: failureText("That page didn't delete.", removed.error),
 	}
 }
 

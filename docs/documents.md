@@ -51,8 +51,10 @@ The writer can add the missing ones back with **+ add pages**.
 
 A page has two numbers:
 
-- **Its key** (`page`) is what its image and scans are stored under. Keys follow upload
-  order, and a page never changes key.
+- **Its key** (`page`) is what its image and scans are stored under. Keys come from the
+  document's `next_page` counter, so a page never changes key and a deleted page's key is
+  never handed out again. The image route tells browsers to cache a page's image by its key
+  forever, so a reused key would show the deleted image.
 - **Its place** is where it sits in reading order, counted from 1. The reader, the page
   list, and the `?page=` search param all use places.
 
@@ -74,6 +76,9 @@ leaves a page out or names one twice.
 - **Fill a blank page:** a page with no image, which an interrupted upload leaves behind,
   offers "Choose an image for page N". The upload route stores one image per key and refuses
   a second, so the image route can tell browsers to cache it forever.
+- **Delete a page:** "delete page" in the page's header takes it out of the order, closes
+  the gap, and deletes its image and scans. "delete document", under the page list, deletes
+  the whole document.
 - **Drop onto the Documents list:** a dropped PDF or stack of images becomes a new document,
   the same as picking files.
 
@@ -98,8 +103,8 @@ model ids are in `src/server/llm/vision.ts`:
 
 | Engine        | Model id                            | Input / output, per M tokens |
 | ------------- | ----------------------------------- | ---------------------------- |
-| Moondream 3.1 | `@cf/moondream/moondream3.1-9B-A2B` | $0.30 / $1.00 (default)      |
-| Gemma 4 26B   | `@cf/google/gemma-4-26b-a4b-it`     | $0.10 / $0.30                |
+| Gemma 4 26B   | `@cf/google/gemma-4-26b-a4b-it`     | $0.10 / $0.30 (default)      |
+| Moondream 3.1 | `@cf/moondream/moondream3.1-9B-A2B` | $0.30 / $1.00                |
 | Kimi K2.6     | `@cf/moonshotai/kimi-k2.6`          | $0.95 / $4.00                |
 
 Each scan stores the token counts the model reported. The engine picker shows a cost per 100

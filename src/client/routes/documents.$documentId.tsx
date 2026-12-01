@@ -13,6 +13,7 @@ import {
 	useAddPages,
 	useChooseScan,
 	useDeleteDocument,
+	useDeletePage,
 	useFillPage,
 	useRenameDocument,
 	useReorderPages,
@@ -50,7 +51,8 @@ function DocumentScreen({ documentId }: { documentId: string }) {
 	const { data } = useSuspenseQuery(documentQuery(documentId))
 	const queue = useScanQueue(documentId)
 	const chooser = useChooseScan(documentId)
-	const renamer = useRenameDocument(documentId)
+	const renamer = useRenameDocument()
+	const pageDeleter = useDeletePage(documentId)
 	const reorderer = useReorderPages(documentId)
 	const adding = useAddPages(documentId)
 	const filler = useFillPage(documentId)
@@ -65,11 +67,16 @@ function DocumentScreen({ documentId }: { documentId: string }) {
 				adding={adding}
 				detail={data}
 				failure={
-					chooser.failure ?? renamer.failure ?? reorderer.failure ?? filler.failure
+					chooser.failure ??
+					renamer.failure ??
+					reorderer.failure ??
+					filler.failure ??
+					pageDeleter.failure
 				}
 				onChoose={chooser.choose}
 				onDelete={() => setConfirming(true)}
-				onRename={renamer.rename}
+				onDeletePage={pageDeleter.remove}
+				onRename={(title) => renamer.rename(documentId, title)}
 				onPlace={(next) =>
 					void navigate({
 						search: (held) => {

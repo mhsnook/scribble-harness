@@ -7,11 +7,12 @@ built.
 
 ## Where things live
 
-- **R2, bucket `scribble-documents`, binding `DOCUMENTS`:** the source PDF at
-  `documents/{id}/source.pdf` when there is one, and one JPEG per page at
-  `documents/{id}/pages/{n}`.
-- **D1, `migrations/0002_documents.sql`:**
-  - `document` holds one row per PDF.
+- **R2, bucket `scribble-documents`, binding `DOCUMENTS`:** one image per page at
+  `documents/{id}/pages/{key}`, and the source PDF at `documents/{id}/source.pdf` when
+  there is one. Nothing reads the PDF back yet; it is kept for a later viewer or export.
+- **D1, `migrations/0002` to `0004`:**
+  - `document` holds one row per document: its title and timestamps. Its page count and
+    scanned count are read from the rows below, not stored.
   - `document_page` holds one row per page from the moment the page is opened. Each row has
     the page's key, its `position` in reading order, whether its image is stored yet, and
     the id of the scan the reader shows.
@@ -65,9 +66,14 @@ leaves a page out or names one twice.
   arrow keys. The order saves at once, and the page on screen follows its new place.
 - **Add images to an open document:** drop them on the document screen, or use
   **+ add pages** under the page list. A dialog asks where they go: at the end, at the
-  beginning, after page N, or before page N. `POST /api/documents/:id/pages` opens the new
-  rows under new keys, then the client stores their images. A PDF dropped on a document is
-  refused, because a document has at most one source PDF.
+  beginning, after page N, or before page N. The dialog turns that place into the key of
+  the page the new ones follow, and `POST /api/documents/:id/pages` takes that key
+  (`afterPage`, or null for first). It opens the new rows under new keys, then the client
+  stores their images. A PDF dropped on a document is refused, because a document has at
+  most one source PDF.
+- **Fill a blank page:** a page with no image, which an interrupted upload leaves behind,
+  offers "Choose an image for page N". The upload route stores one image per key and refuses
+  a second, so the image route can tell browsers to cache it forever.
 - **Drop onto the Documents list:** a dropped PDF or stack of images becomes a new document,
   the same as picking files.
 
@@ -77,11 +83,18 @@ leaves a page out or names one twice.
 result. A batch is the client calling it once per page, two at a time, from `useScanQueue`.
 Closing the tab stops the batch after the scans in flight.
 
-`src/server/documents/scan.ts` sends the page image as a base64 data URI with one
-transcription instruction. Moondream takes its own `task: 'query'` input, with `reasoning`
-off because the trace is billed as output. The other engines take chat messages.
+`src/server/llm/vision.ts` sends the page image as a base64 data URI with one transcription
+instruction, through the same AI Gateway as the text model. It is the only place a vision
+model is named, as `docs/llm.md` describes. Moondream takes its own `task: 'query'` input,
+with `reasoning` off because the trace is billed as output. The other engines take chat
+messages.
 
-The engines and their prices are in `ENGINES` in `src/shared/document.ts`:
+When a scan fails, the reader shows a fixed sentence and the Worker logs the reason. The
+reason stays off the screen, because a binding error can carry a redirect chain with sign-in
+tokens in it.
+
+The labels and prices the client shows are in `ENGINES` in `src/shared/document.ts`, and the
+model ids are in `src/server/llm/vision.ts`:
 
 | Engine        | Model id                            | Input / output, per M tokens |
 | ------------- | ----------------------------------- | ---------------------------- |

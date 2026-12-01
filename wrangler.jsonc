@@ -58,8 +58,9 @@
       "bucket_name": "scribble-documents",
     },
   ],
-  // Inference runs on Cloudflare over this binding, and the model is named in
-  // llm/model.ts and nowhere else. Workers Paid plan is required.
+  // Inference runs on Cloudflare over this binding. The text model is named in
+  // llm/model.ts and the page-scan models in llm/vision.ts, and nowhere else.
+  // Workers Paid plan is required.
   //
   // Do not set "remote": true — it makes `pnpm dev` demand an API token before
   // it serves anything. See the remoteBindings note in vite.config.ts.

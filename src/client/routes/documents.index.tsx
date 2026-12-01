@@ -1,10 +1,10 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 
+import { FileDrop } from '../components/FileDrop'
 import { Screen } from '../components/Frame'
 import { Loading } from '../components/Loading'
 import { DocumentList } from '../documents/DocumentList'
-import { FileDrop } from '../documents/FileDrop'
 import { documentsQuery, useUpload } from '../documents/useDocuments'
 
 /** The document library — `docs/documents.md`. */

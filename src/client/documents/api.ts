@@ -11,16 +11,18 @@ import {
 	pageReplySchema,
 	type ScanEngine,
 } from '../../shared/document'
+import { send } from '../lib/http'
 
 /** The document library over HTTP — `docs/documents.md`. Answers are parsed, so
- * a route that drifts from the shared schema fails here with a sentence. */
+ * a route that drifts from the shared schema fails here with a sentence. Every
+ * page is named by its key. */
 
 const base = '/api/documents'
 
 const documentUrl = (id: string) => `${base}/${encodeURIComponent(id)}`
 
-export const pageImageUrl = (id: string, page: number) =>
-	`${documentUrl(id)}/pages/${page}/image`
+export const pageImageUrl = (id: string, key: number) =>
+	`${documentUrl(id)}/pages/${key}/image`
 
 export async function fetchDocuments(): Promise<DocumentEntry[]> {
 	return documentListSchema.parse(await send(base)).documents
@@ -36,20 +38,9 @@ export async function createDocument(sent: NewDocument): Promise<DocumentEntry> 
 }
 
 export async function renameDocument(id: string, title: string): Promise<DocumentEntry> {
-	return documentReplySchema.parse(
-		await send(documentUrl(id), { method: 'PATCH', json: { title } }),
-	).document
-}
+	const answer = await send(documentUrl(id), { method: 'PATCH', json: { title } })
 
-export async function reorderPages(id: string, pages: readonly number[]): Promise<void> {
-	await send(`${documentUrl(id)}/order`, { method: 'PUT', json: { pages } })
-}
-
-/** Answers the keys of the new pages, in order. */
-export async function addPages(id: string, sent: NewPages): Promise<number[]> {
-	const answer = await send(`${documentUrl(id)}/pages`, { method: 'POST', json: sent })
-
-	return newPagesReplySchema.parse(answer).pages
+	return documentReplySchema.parse(answer).document
 }
 
 export async function deleteDocument(id: string): Promise<void> {
@@ -66,18 +57,29 @@ export async function uploadSource(id: string, file: Blob): Promise<void> {
 
 export async function uploadPageImage(
 	id: string,
-	page: number,
+	key: number,
 	image: Blob,
 ): Promise<void> {
-	await send(pageImageUrl(id, page), { method: 'PUT', body: image, type: image.type })
+	await send(pageImageUrl(id, key), { method: 'PUT', body: image })
+}
+
+export async function reorderPages(id: string, keys: readonly number[]): Promise<void> {
+	await send(`${documentUrl(id)}/order`, { method: 'PUT', json: { pages: keys } })
+}
+
+/** Answers the keys of the new pages, in order. */
+export async function addPages(id: string, sent: NewPages): Promise<number[]> {
+	const answer = await send(`${documentUrl(id)}/pages`, { method: 'POST', json: sent })
+
+	return newPagesReplySchema.parse(answer).pages
 }
 
 export async function scanPage(
 	id: string,
-	page: number,
+	key: number,
 	engine: ScanEngine,
 ): Promise<DocumentPage> {
-	const answer = await send(`${documentUrl(id)}/pages/${page}/scans`, {
+	const answer = await send(`${documentUrl(id)}/pages/${key}/scans`, {
 		method: 'POST',
 		json: { engine },
 	})
@@ -87,47 +89,13 @@ export async function scanPage(
 
 export async function chooseScan(
 	id: string,
-	page: number,
+	key: number,
 	chosenScanId: string,
 ): Promise<DocumentPage> {
-	const answer = await send(`${documentUrl(id)}/pages/${page}`, {
+	const answer = await send(`${documentUrl(id)}/pages/${key}`, {
 		method: 'PATCH',
 		json: { chosenScanId },
 	})
 
 	return pageReplySchema.parse(answer).page
-}
-
-type SendOptions = { method?: string; json?: unknown; body?: Blob; type?: string }
-
-async function send(url: string, options: SendOptions = {}): Promise<unknown> {
-	const { method = 'GET', json, body, type } = options
-	const response = await fetch(url, {
-		method,
-		...(json === undefined
-			? body === undefined
-				? {}
-				: { body, headers: { 'Content-Type': type ?? 'application/octet-stream' } }
-			: { body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' } }),
-	})
-
-	if (!response.ok) throw new Error(await reasonForResponse(response))
-	if (response.status === 204) return null
-
-	return response.json()
-}
-
-/** Reads the route's own sentence, or falls back to the status, because an
- * Access redirect answers HTML and `json()` throws parsing it. */
-async function reasonForResponse(response: Response): Promise<string> {
-	try {
-		const body: unknown = await response.json()
-		if (typeof body === 'object' && body !== null && 'error' in body) {
-			return String(body.error)
-		}
-	} catch {
-		/* Not JSON. */
-	}
-
-	return `The library answered ${response.status}.`
 }

@@ -26,12 +26,15 @@ import {
 	type DocumentScan,
 	ENGINES,
 	type ScanEngine,
+	scanCost,
 	scanEngineSchema,
 	shownScan,
 } from '../../shared/document'
 import { Button } from '../components/Button'
 import { Chip } from '../components/Chip'
 import { EmptySlot, InlineInput } from '../components/Field'
+import { FileDrop } from '../components/FileDrop'
+import { FilePick } from '../components/FilePick'
 import { FrameBody } from '../components/Frame'
 import { Notice } from '../components/Notice'
 import { BackLink, TitleBar } from '../components/TitleBar'
@@ -39,7 +42,6 @@ import { cx } from '../lib/cx'
 import { dateAndTime } from '../lib/when'
 import { AddPagesDialog } from './AddPagesDialog'
 import { pageImageUrl } from './api'
-import { FileDrop } from './FileDrop'
 import { imageExtensions, planUpload } from './pages'
 import type { PageAdding, ScanQueue } from './useDocuments'
 
@@ -94,16 +96,14 @@ export function DocumentView({
 
 	const offer = (files: File[]) => {
 		const plan = planUpload(files)
-		if (plan.kind === 'images') {
-			setRefusal(null)
-			setDropped(plan.files)
-		} else {
-			setRefusal(
-				plan.kind === 'pdf'
+		setRefusal(
+			plan.kind === 'images'
+				? null
+				: plan.kind === 'pdf'
 					? 'Only images can be added to a document. Add a PDF from the Documents list.'
 					: plan.reason,
-			)
-		}
+		)
+		if (plan.kind === 'images') setDropped(plan.files)
 	}
 
 	const reorder = (keys: number[]) => {
@@ -113,10 +113,12 @@ export function DocumentView({
 		if (current !== undefined) onPlace(keys.indexOf(current.page) + 1)
 	}
 
+	const scannedCount = pages.filter((one) => one.scans.length > 0).length
 	const unscanned = pages
 		.filter((one) => one.hasImage && one.scans.length === 0)
 		.map((one) => one.page)
-	const busy = queue.running.size + queue.queued.length
+	const queued = new Set(queue.queued)
+	const busy = queue.running.size + queued.size
 
 	const toggle = (which: number) =>
 		setSelected((held) => {
@@ -153,7 +155,7 @@ export function DocumentView({
 				title={
 					<TitleInput key={document.title} onRename={onRename} title={document.title} />
 				}
-				subtitle={`${document.scannedCount} of ${document.pageCount} pages scanned`}
+				subtitle={`${scannedCount} of ${pages.length} pages scanned`}
 				actions={
 					<>
 						{busy === 0 ? null : (
@@ -200,7 +202,7 @@ export function DocumentView({
 						onReorder={reorder}
 						onToggle={toggle}
 						pages={pages}
-						queued={queue.queued}
+						queued={queued}
 						running={queue.running}
 						selected={selected}
 					/>
@@ -229,9 +231,7 @@ export function DocumentView({
 									onScan={() => queue.add([current.page], engine)}
 									page={current}
 									place={place}
-									scanning={
-										queue.running.has(current.page) || queue.queued.includes(current.page)
-									}
+									scanning={queue.running.has(current.page) || queued.has(current.page)}
 								/>
 							</section>
 						</>
@@ -241,12 +241,12 @@ export function DocumentView({
 			<AddPagesDialog
 				current={place}
 				files={dropped}
-				onAdd={(after) => {
-					if (dropped !== null) void adding.add(dropped, after)
+				keys={pages.map((page) => page.page)}
+				onAdd={(afterPage) => {
+					if (dropped !== null) void adding.add(dropped, afterPage)
 					setDropped(null)
 				}}
 				onCancel={() => setDropped(null)}
-				pageCount={pages.length}
 			/>
 		</>
 	)
@@ -288,8 +288,28 @@ function TitleInput({
 type PageMarks = {
 	selected: ReadonlySet<number>
 	running: ReadonlySet<number>
-	queued: readonly number[]
+	queued: ReadonlySet<number>
 	failures: ReadonlyMap<number, string>
+}
+
+/** How a page's dot reads in the page list, one entry per state. */
+const pageStates = {
+	failed: { label: 'failed', dot: 'bg-accent-edge' },
+	scanning: { label: 'scanning', dot: 'animate-pulse bg-faint' },
+	waiting: { label: 'waiting', dot: 'animate-pulse bg-faint' },
+	scanned: { label: 'scanned', dot: 'bg-green' },
+	unscanned: { label: 'not scanned', dot: 'border border-edge' },
+	missing: { label: 'no image', dot: 'border border-dashed border-faint' },
+} as const
+
+type PageStateName = keyof typeof pageStates
+
+function pageState(page: DocumentPage, marks: PageMarks): PageStateName {
+	if (marks.failures.has(page.page)) return 'failed'
+	if (marks.running.has(page.page)) return 'scanning'
+	if (marks.queued.has(page.page)) return 'waiting'
+	if (page.scans.length > 0) return 'scanned'
+	return page.hasImage ? 'unscanned' : 'missing'
 }
 
 /** The page list. Rows reorder by dragging their grip, or by focusing the grip
@@ -339,14 +359,18 @@ function PageRail({
 				<SortableContext items={keys} strategy={verticalListSortingStrategy}>
 					<ol className="min-h-0 flex-1 overflow-y-auto py-1">
 						{pages.map((page, at) => (
+							// Primitives only, so the React Compiler can skip a row whose
+							// state did not change when one scan in a long batch lands.
 							<PageRow
 								current={at + 1 === current}
+								hasImage={page.hasImage}
 								key={page.page}
-								marks={marks}
-								onPlace={() => onPlace(at + 1)}
-								onToggle={() => onToggle(page.page)}
-								page={page}
+								onPlace={onPlace}
+								onToggle={onToggle}
+								pageKey={page.page}
 								place={at + 1}
+								selected={marks.selected.has(page.page)}
+								state={pageState(page, marks)}
 							/>
 						))}
 					</ol>
@@ -354,20 +378,14 @@ function PageRail({
 			</DndContext>
 			<div className="shrink-0 border-t border-rule p-2">
 				{adding === null ? (
-					<label className="block cursor-pointer rounded px-1 py-0.5 text-12 text-muted hover:text-ink">
+					<FilePick
+						accept={imageExtensions}
+						className="block cursor-pointer rounded px-1 py-0.5 text-12 text-muted hover:text-ink"
+						multiple
+						onFiles={onAddFiles}
+					>
 						+ add pages
-						<input
-							accept={imageExtensions}
-							className="sr-only"
-							multiple
-							onChange={(event) => {
-								const files = [...(event.target.files ?? [])]
-								event.target.value = ''
-								if (files.length > 0) onAddFiles(files)
-							}}
-							type="file"
-						/>
-					</label>
+					</FilePick>
 				) : (
 					<p className="px-1 text-12 text-muted">
 						Adding page {adding.done} of {adding.total}…
@@ -379,38 +397,30 @@ function PageRail({
 }
 
 function PageRow({
-	page,
+	pageKey,
 	place,
 	current,
-	marks,
+	hasImage,
+	selected,
+	state,
 	onPlace,
 	onToggle,
 }: {
-	page: DocumentPage
+	pageKey: number
 	place: number
 	current: boolean
-	marks: PageMarks
-	onPlace: () => void
-	onToggle: () => void
+	hasImage: boolean
+	selected: boolean
+	state: PageStateName
+	onPlace: (place: number) => void
+	onToggle: (key: number) => void
 }) {
-	const sortable = useSortable({ id: page.page })
+	const sortable = useSortable({ id: pageKey })
 	const row = useRef<HTMLLIElement | null>(null)
 
 	useEffect(() => {
 		if (current) row.current?.scrollIntoView({ block: 'nearest' })
 	}, [current])
-
-	const state = marks.failures.has(page.page)
-		? 'failed'
-		: marks.running.has(page.page)
-			? 'scanning'
-			: marks.queued.includes(page.page)
-				? 'waiting'
-				: page.scans.length > 0
-					? 'scanned'
-					: page.hasImage
-						? 'unscanned'
-						: 'missing'
 
 	return (
 		<li
@@ -439,15 +449,15 @@ function PageRow({
 			</button>
 			<input
 				aria-label={`Select page ${place}`}
-				checked={marks.selected.has(page.page)}
+				checked={selected}
 				className="accent-green"
-				disabled={!page.hasImage}
-				onChange={onToggle}
+				disabled={!hasImage}
+				onChange={() => onToggle(pageKey)}
 				type="checkbox"
 			/>
 			<button
 				className="flex flex-1 items-center justify-between text-left text-13 text-ink"
-				onClick={onPlace}
+				onClick={() => onPlace(place)}
 				type="button"
 			>
 				<span>p. {place}</span>
@@ -457,29 +467,11 @@ function PageRow({
 	)
 }
 
-const stateLabel = {
-	scanned: 'scanned',
-	unscanned: 'not scanned',
-	scanning: 'scanning',
-	waiting: 'waiting',
-	failed: 'failed',
-	missing: 'no image',
-} as const
+function PageState({ state }: { state: PageStateName }) {
+	const { label, dot } = pageStates[state]
 
-function PageState({ state }: { state: keyof typeof stateLabel }) {
 	return (
-		<span
-			aria-label={stateLabel[state]}
-			className={cx(
-				'size-2 rounded-full',
-				state === 'scanned' && 'bg-green',
-				state === 'unscanned' && 'border border-edge',
-				(state === 'scanning' || state === 'waiting') && 'animate-pulse bg-faint',
-				state === 'failed' && 'bg-accent-edge',
-				state === 'missing' && 'border border-dashed border-faint',
-			)}
-			title={stateLabel[state]}
-		/>
+		<span aria-label={label} className={cx('size-2 rounded-full', dot)} title={label} />
 	)
 }
 
@@ -503,19 +495,13 @@ function PageImage({
 				{filling ? (
 					<span>Storing the image…</span>
 				) : (
-					<label className="cursor-pointer text-ink underline decoration-edge underline-offset-[3px] hover:decoration-ink/40">
+					<FilePick
+						accept={imageExtensions}
+						className="cursor-pointer text-ink underline decoration-edge underline-offset-[3px] hover:decoration-ink/40"
+						onFiles={([image]) => onFill(image)}
+					>
 						Choose an image for page {place}
-						<input
-							accept={imageExtensions}
-							className="sr-only"
-							onChange={(event) => {
-								const file = event.target.files?.[0]
-								event.target.value = ''
-								if (file !== undefined) onFill(file)
-							}}
-							type="file"
-						/>
-					</label>
+					</FilePick>
 				)}
 			</EmptySlot>
 		)
@@ -618,9 +604,7 @@ function ScanMeta({ scan }: { scan: DocumentScan }) {
 			<p className="label-meta">{ENGINES[scan.engine].label} reported no token counts</p>
 		)
 	}
-	const { inputPrice, outputPrice } = ENGINES[scan.engine]
-	const usd =
-		(scan.inputTokens * inputPrice + scan.outputTokens * outputPrice) / 1_000_000
+	const usd = scanCost(scan.engine, scan.inputTokens, scan.outputTokens)
 
 	return (
 		<p className="label-meta">

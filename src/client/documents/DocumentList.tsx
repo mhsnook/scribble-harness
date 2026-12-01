@@ -4,6 +4,7 @@ import type { DocumentEntry } from '../../shared/document'
 import { buttonClass } from '../components/Button'
 import { GroupHeading } from '../components/Divider'
 import { EmptySlot } from '../components/Field'
+import { FilePick } from '../components/FilePick'
 import { FrameBody } from '../components/Frame'
 import { Notice } from '../components/Notice'
 import { ProgressBar } from '../components/ProgressBar'
@@ -36,27 +37,19 @@ export function DocumentList({
 				back={<BackLink to="/">Articles</BackLink>}
 				title="Documents"
 				actions={
-					<label
+					<FilePick
+						accept={pdfOrImageExtensions}
 						className={buttonClass({
 							size: 'sm',
 							variant: 'accent',
 							className: busy ? 'pointer-events-none opacity-50' : 'cursor-pointer',
 						})}
+						disabled={busy}
+						multiple
+						onFiles={onAdd}
 					>
 						+ add document
-						<input
-							accept={pdfOrImageExtensions}
-							className="sr-only"
-							disabled={busy}
-							multiple
-							onChange={(event) => {
-								const files = [...(event.target.files ?? [])]
-								event.target.value = ''
-								if (files.length > 0) onAdd(files)
-							}}
-							type="file"
-						/>
-					</label>
+					</FilePick>
 				}
 			/>
 			<FrameBody className="gap-6 overflow-y-auto p-4">

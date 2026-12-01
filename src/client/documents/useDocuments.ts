@@ -39,22 +39,26 @@ export const documentQuery = (id: string) =>
 		queryFn: () => fetchDocument(id),
 	})
 
-/** Splices one page into a cached document. */
-function keepPage(client: QueryClient, id: string, page: DocumentPage): void {
+/** Changes one page in a cached document. The document's counts are left as
+ * they are, because the reader derives its own from `pages`. */
+function updatePage(
+	client: QueryClient,
+	id: string,
+	key: number,
+	change: (page: DocumentPage) => DocumentPage,
+): void {
 	client.setQueryData<DocumentDetail>(documentQuery(id).queryKey, (held) =>
 		held === undefined
 			? held
 			: {
-					document: {
-						...held.document,
-						scannedCount: held.pages.filter((one) =>
-							one.page === page.page ? page.scans.length > 0 : one.scans.length > 0,
-						).length,
-					},
-					pages: held.pages.map((one) => (one.page === page.page ? page : one)),
+					...held,
+					pages: held.pages.map((one) => (one.page === key ? change(one) : one)),
 				},
 	)
 }
+
+const keepPage = (client: QueryClient, id: string, page: DocumentPage) =>
+	updatePage(client, id, page.page, () => page)
 
 export type UploadProgress =
 	| { phase: 'idle' }
@@ -115,21 +119,23 @@ export function useUpload(): Upload {
 			const total = pdf === null ? images.length : pdf.numPages
 
 			const document = await createDocument({ title: name, pageCount: total })
-			await client.invalidateQueries({ queryKey: documentsKey, exact: true })
-			if (plan.kind === 'pdf') await uploadSource(document.id, plan.file)
+			void client.invalidateQueries({ queryKey: documentsKey, exact: true })
 
 			setProgress({ phase: 'uploading', name, done: 0, total })
 			let stored = 0
 			try {
-				await storePages(
-					document.id,
-					Array.from({ length: total }, (_, at) => at + 1),
-					(at) => (pdf === null ? renderImage(images[at]) : renderPage(pdf, at + 1)),
-					(done) => {
-						stored = done
-						setProgress({ phase: 'uploading', name, done, total })
-					},
-				)
+				await Promise.all([
+					plan.kind === 'pdf' ? uploadSource(document.id, plan.file) : null,
+					storePages(
+						document.id,
+						Array.from({ length: total }, (_, at) => at + 1),
+						(at) => (pdf === null ? renderImage(images[at]) : renderPage(pdf, at + 1)),
+						(done) => {
+							stored = done
+							setProgress({ phase: 'uploading', name, done, total })
+						},
+					),
+				])
 			} catch (thrown) {
 				// Deletes a document that got no page at all, which is what an image
 				// the browser cannot decode leaves behind. One with some pages stays,
@@ -162,8 +168,9 @@ export type PageAdding = {
 	/** Pages stored so far, out of `total`, while images are being added. */
 	progress: { done: number; total: number } | null
 	failure: string | null
-	/** `after` counts the pages the new ones go after: 0 is the beginning. */
-	add: (images: readonly File[], after: number) => Promise<void>
+	/** Adds images, already in page order, right after the page with key
+	 * `afterPage`, or first when it is null. */
+	add: (images: readonly File[], afterPage: number | null) => Promise<void>
 }
 
 /** Adds images to an open document, as new pages at a place in its order. */
@@ -173,29 +180,17 @@ export function useAddPages(id: string): PageAdding {
 	const [error, setError] = useState<unknown>(null)
 	const detail = documentQuery(id).queryKey
 
-	const add = async (images: readonly File[], after: number) => {
+	const add = async (images: readonly File[], afterPage: number | null) => {
 		setError(null)
-		const plan = planUpload(images)
-		if (plan.kind !== 'images') {
-			setError(
-				new Error(
-					plan.kind === 'refused'
-						? plan.reason
-						: 'Only images can be added to a document.',
-				),
-			)
-			return
-		}
-
-		const total = plan.files.length
+		const total = images.length
 		setProgress({ done: 0, total })
 		try {
-			const keys = await addPages(id, { after, count: total })
-			await client.invalidateQueries({ queryKey: detail })
+			const keys = await addPages(id, { afterPage, count: total })
+			void client.invalidateQueries({ queryKey: detail })
 			await storePages(
 				id,
 				keys,
-				(at) => renderImage(plan.files[at]),
+				(at) => renderImage(images[at]),
 				(done) => setProgress({ done, total }),
 			)
 		} catch (thrown) {
@@ -244,7 +239,8 @@ export function useFillPage(id: string) {
 	const filled = useMutation({
 		mutationFn: async ({ key, image }: { key: number; image: File }) =>
 			uploadPageImage(id, key, await renderImage(image)),
-		onSuccess: () => client.invalidateQueries({ queryKey: documentQuery(id).queryKey }),
+		onSuccess: (_, { key }) =>
+			updatePage(client, id, key, (page) => ({ ...page, hasImage: true })),
 	})
 
 	return {

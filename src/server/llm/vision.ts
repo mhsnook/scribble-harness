@@ -1,11 +1,20 @@
 import { z } from 'zod'
 
-import { ENGINES, type ScanEngine } from '../../shared/document'
+import type { ScanEngine } from '../../shared/document'
+import { gatewayFor } from './model'
 
 /**
- * Reads the text off one page image — `docs/documents.md`. Moondream has its
- * own task-shaped API; the others take OpenAI-style chat messages.
+ * The model boundary for page scans — `docs/llm.md`. The only place a vision
+ * model is named. Labels and prices live in `ENGINES` in `shared/document.ts`,
+ * because the client shows them, and the keys here must match its keys.
+ *
+ * Moondream has its own task-shaped API; the others take chat messages.
  */
+const visionModels: Record<ScanEngine, { modelId: string; api: 'moondream' | 'chat' }> = {
+	moondream: { modelId: '@cf/moondream/moondream3.1-9B-A2B', api: 'moondream' },
+	gemma: { modelId: '@cf/google/gemma-4-26b-a4b-it', api: 'chat' },
+	kimi: { modelId: '@cf/moonshotai/kimi-k2.6', api: 'chat' },
+}
 
 const instruction = [
 	'Transcribe every word of text on this scanned page, exactly as printed.',
@@ -25,15 +34,22 @@ export type ScanResult = {
 const maxTokens = 6000
 
 export async function scanImage(
-	ai: Ai,
+	env: Env,
 	engine: ScanEngine,
 	image: ArrayBuffer,
 	contentType: string,
 ): Promise<ScanResult> {
 	const dataUri = `data:${contentType};base64,${toBase64(image)}`
+	const { modelId, api } = visionModels[engine]
+	// Typed as string so the call takes the catalogue-agnostic overload, because
+	// the generated `AiModels` does not list Moondream yet.
+	const run = (inputs: Record<string, unknown>) =>
+		env.AI.run(modelId as string, inputs, { gateway: gatewayFor(env) })
 
-	return engine === 'moondream' ? moondream(ai, dataUri) : chat(ai, engine, dataUri)
+	return api === 'moondream' ? moondream(run, dataUri) : chat(run, dataUri)
 }
+
+type Run = (inputs: Record<string, unknown>) => Promise<unknown>
 
 /** Encodes in slices, because spreading a whole page image into
  * `String.fromCharCode` overflows the argument limit. */
@@ -52,11 +68,8 @@ const moondreamReply = z.object({
 	metrics: z.record(z.string(), z.unknown()).nullish(),
 })
 
-async function moondream(ai: Ai, image: string): Promise<ScanResult> {
-	// Typed as string so the call takes the catalogue-agnostic overload, because
-	// the generated `AiModels` does not list Moondream yet.
-	const modelId: string = ENGINES.moondream.modelId
-	const raw = await ai.run(modelId, {
+async function moondream(run: Run, image: string): Promise<ScanResult> {
+	const raw = await run({
 		task: 'query',
 		image,
 		question: instruction,
@@ -82,9 +95,8 @@ const chatReply = z.object({
 	usage: z.object({ prompt_tokens: z.number(), completion_tokens: z.number() }).nullish(),
 })
 
-async function chat(ai: Ai, engine: ScanEngine, image: string): Promise<ScanResult> {
-	const modelId: string = ENGINES[engine].modelId
-	const raw = await ai.run(modelId, {
+async function chat(run: Run, image: string): Promise<ScanResult> {
+	const raw = await run({
 		messages: [
 			{
 				role: 'user',

@@ -12,10 +12,10 @@ export type ScanEngine = z.infer<typeof scanEngineSchema>
 
 export const DEFAULT_ENGINE: ScanEngine = 'moondream'
 
-export type EngineInfo = {
+/** What the client shows for an engine. The model behind it is named in
+ * `src/server/llm/vision.ts`, and only there. */
+type EngineInfo = {
 	label: string
-	/** The Workers AI model id. `src/server/documents/scan.ts` is the only caller. */
-	modelId: string
 	/** USD per million tokens, from the Workers AI pricing page. */
 	inputPrice: number
 	outputPrice: number
@@ -24,19 +24,16 @@ export type EngineInfo = {
 export const ENGINES: Record<ScanEngine, EngineInfo> = {
 	moondream: {
 		label: 'Moondream 3.1',
-		modelId: '@cf/moondream/moondream3.1-9B-A2B',
 		inputPrice: 0.3,
 		outputPrice: 1,
 	},
 	gemma: {
 		label: 'Gemma 4 26B',
-		modelId: '@cf/google/gemma-4-26b-a4b-it',
 		inputPrice: 0.1,
 		outputPrice: 0.3,
 	},
 	kimi: {
 		label: 'Kimi K2.6',
-		modelId: '@cf/moonshotai/kimi-k2.6',
 		inputPrice: 0.95,
 		outputPrice: 4,
 	},
@@ -62,12 +59,21 @@ export function costPer100Pages(
 		counted.length === 0 ? GUESSED_INPUT_TOKENS : average((s) => s.inputTokens ?? 0)
 	const output =
 		counted.length === 0 ? GUESSED_OUTPUT_TOKENS : average((s) => s.outputTokens ?? 0)
-	const { inputPrice, outputPrice } = ENGINES[engine]
-
 	return {
-		usd: (100 * (input * inputPrice + output * outputPrice)) / 1_000_000,
+		usd: 100 * scanCost(engine, input, output),
 		measuredFrom: counted.length,
 	}
+}
+
+/** USD for one scan's token counts. */
+export function scanCost(
+	engine: ScanEngine,
+	inputTokens: number,
+	outputTokens: number,
+): number {
+	const { inputPrice, outputPrice } = ENGINES[engine]
+
+	return (inputTokens * inputPrice + outputTokens * outputPrice) / 1_000_000
 }
 
 export const documentEntrySchema = z.strictObject({
@@ -132,10 +138,11 @@ export const pageOrderSchema = z.strictObject({
 	pages: z.array(z.number().int().positive()).min(1),
 })
 
-/** `after` counts the pages that come before the new ones: 0 puts them first,
- * and the page count puts them last. */
+/** New pages go right after the page with key `afterPage`, or first when it is
+ * null. A key rather than a place, so a tab holding an old order still puts
+ * them beside the page the writer pointed at. */
 export const newPagesSchema = z.strictObject({
-	after: z.number().int().nonnegative(),
+	afterPage: z.number().int().positive().nullable(),
 	count: z.number().int().positive().max(500),
 })
 export type NewPages = z.infer<typeof newPagesSchema>

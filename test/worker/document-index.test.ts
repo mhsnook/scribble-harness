@@ -70,6 +70,17 @@ describe('creating a document', () => {
 		expect(document.scannedCount).toBe(0)
 	})
 
+	it('answers a malformed body with a sentence the client can show', async () => {
+		const response = await SELF.fetch(base, {
+			method: 'POST',
+			body: '{ not json',
+			headers: { 'Content-Type': 'application/json' },
+		})
+
+		expect(response.status).toBe(400)
+		expect(await response.json()).toHaveProperty('error')
+	})
+
 	it('refuses a document with no title', async () => {
 		const response = await SELF.fetch(base, {
 			method: 'POST',
@@ -235,10 +246,14 @@ function reorder(id: string, pages: number[]): Promise<Response> {
 	})
 }
 
-async function addPages(id: string, after: number, count: number): Promise<number[]> {
+async function addPages(
+	id: string,
+	afterPage: number | null,
+	count: number,
+): Promise<number[]> {
 	const response = await SELF.fetch(`${base}/${id}/pages`, {
 		method: 'POST',
-		body: JSON.stringify({ after, count }),
+		body: JSON.stringify({ afterPage, count }),
 		headers: { 'Content-Type': 'application/json' },
 	})
 	expect(response.status).toBe(201)
@@ -286,16 +301,16 @@ describe('adding pages to a document', () => {
 
 	it('puts new pages at the beginning', async () => {
 		const { id } = await created()
-		await addPages(id, 0, 1)
+		await addPages(id, null, 1)
 
 		expect(await order(id)).toEqual([4, 1, 2, 3])
 	})
 
-	it('puts new pages after a page, counting places rather than keys', async () => {
+	it('puts new pages after the page a key names, wherever it now sits', async () => {
 		const { id } = await created()
 		await reorder(id, [3, 2, 1])
 
-		await addPages(id, 1, 2)
+		await addPages(id, 3, 2)
 
 		expect(await order(id)).toEqual([3, 4, 5, 2, 1])
 	})
@@ -309,14 +324,14 @@ describe('adding pages to a document', () => {
 		expect((await detail(id)).pages.at(-1)?.hasImage).toBe(true)
 	})
 
-	it('refuses a place past the end', async () => {
+	it('refuses a key the document does not have', async () => {
 		const { id } = await created()
 		const response = await SELF.fetch(`${base}/${id}/pages`, {
 			method: 'POST',
-			body: JSON.stringify({ after: 4, count: 1 }),
+			body: JSON.stringify({ afterPage: 9, count: 1 }),
 			headers: { 'Content-Type': 'application/json' },
 		})
 
-		expect(response.status).toBe(400)
+		expect(response.status).toBe(404)
 	})
 })

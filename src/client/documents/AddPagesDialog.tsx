@@ -10,17 +10,18 @@ type Where = 'end' | 'start' | 'after' | 'before'
 export interface AddPagesDialogProps {
 	/** The images waiting to be placed. Null keeps the dialog closed. */
 	files: readonly File[] | null
-	pageCount: number
+	/** Every page key, in reading order. */
+	keys: readonly number[]
 	/** The place on screen, which the "after" and "before" choices start from. */
 	current: number
-	/** `after` counts the pages that come before the new ones. */
-	onAdd: (after: number) => void
+	/** The key of the page the new ones go after, or null to put them first. */
+	onAdd: (afterPage: number | null) => void
 	onCancel: () => void
 }
 
 export function AddPagesDialog({
 	files,
-	pageCount,
+	keys,
 	current,
 	onAdd,
 	onCancel,
@@ -33,33 +34,33 @@ export function AddPagesDialog({
 			current={current}
 			key={files.map((file) => file.name).join('\n')}
 			onAdd={onAdd}
+			keys={keys}
 			onCancel={onCancel}
-			pageCount={pageCount}
 		/>
 	)
 }
 
 function Placement({
 	count,
-	pageCount,
+	keys,
 	current,
 	onAdd,
 	onCancel,
 }: Omit<AddPagesDialogProps, 'files'> & { count: number }) {
+	const pageCount = keys.length
 	const [where, setWhere] = useState<Where>('end')
 	const [page, setPage] = useState(String(current))
 
 	const number = Number(page)
 	const named = Number.isInteger(number) && number >= 1 && number <= pageCount
 	const needsPage = where === 'after' || where === 'before'
-	const after =
-		where === 'end'
-			? pageCount
-			: where === 'start'
-				? 0
-				: where === 'after'
-					? number
-					: number - 1
+	// Places become a key here, at the edge, because the server anchors on keys.
+	const afterPage = {
+		end: keys.at(-1) ?? null,
+		start: null,
+		after: keys[number - 1] ?? null,
+		before: number > 1 ? (keys[number - 2] ?? null) : null,
+	}[where]
 
 	const choice = (value: Where, label: string, withPage = false) => (
 		<label className="flex items-center gap-2 text-13 text-ink">
@@ -95,7 +96,7 @@ function Placement({
 					</Button>
 					<Button
 						disabled={needsPage && !named}
-						onClick={() => onAdd(after)}
+						onClick={() => onAdd(afterPage)}
 						size="sm"
 						variant="accent"
 					>

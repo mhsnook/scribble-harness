@@ -77,3 +77,16 @@ export function imagesTitle(names: readonly string[], now: number = Date.now()):
 
 	return shared.length >= 3 ? shared : `${names.length} images, ${shortDate(now)}`
 }
+
+/** How the page list and the reading view name a page: "3. diagrams" for a
+ * named page, "p. 3" otherwise. */
+export function pageMarker(place: number, label: string | null): string {
+	return label === null ? `p. ${place}` : `${place}. ${label}`
+}
+
+/** The title bar's count, from the room's pages rather than the index row,
+ * which lags behind a scan that has just landed. */
+export function scannedSubtitle(pages: readonly { scans: readonly unknown[] }[]): string {
+	const scanned = pages.filter((page) => page.scans.length > 0).length
+	return `${scanned} of ${pages.length} pages scanned`
+}

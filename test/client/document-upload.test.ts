@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { imagesTitle, planUpload } from '../../src/client/documents/pages'
+import {
+	imagesTitle,
+	pageMarker,
+	planUpload,
+	scannedSubtitle,
+} from '../../src/client/documents/pages'
 
 const file = (name: string, type: string) => ({ name, type })
 const png = (name: string) => file(name, 'image/png')
@@ -61,5 +66,23 @@ describe('naming a stack of images', () => {
 		const now = new Date(2026, 11, 1).getTime()
 
 		expect(imagesTitle(['a.png', 'b.png', 'c.png'], now)).toBe('3 images, 1 dec')
+	})
+})
+
+describe('the page marker', () => {
+	it('names a named page by its place and name', () => {
+		expect(pageMarker(3, 'diagrams')).toBe('3. diagrams')
+	})
+
+	it('numbers a page with no name', () => {
+		expect(pageMarker(3, null)).toBe('p. 3')
+	})
+})
+
+describe('the scanned count', () => {
+	it('counts the pages with at least one scan', () => {
+		expect(scannedSubtitle([{ scans: [1, 2] }, { scans: [] }, { scans: [1] }])).toBe(
+			'2 of 3 pages scanned',
+		)
 	})
 })

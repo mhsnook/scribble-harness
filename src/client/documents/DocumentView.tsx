@@ -43,10 +43,13 @@ import { cx } from '../lib/cx'
 import { dateAndTime } from '../lib/when'
 import { AddPagesDialog } from './AddPagesDialog'
 import { pageImageUrl } from './api'
-import { imageExtensions, planUpload } from './pages'
+import { imageExtensions, pageMarker, planUpload, scannedSubtitle } from './pages'
+import { PageState, type PageStateName, pageState } from './PageState'
 import { RenameButton, RenameField } from './RenameField'
+import { ScanText } from './ScanText'
 import type { ScanState } from './sync'
 import type { PageAdding } from './useDocuments'
+import { ViewToggle } from './ViewToggle'
 
 /** One document, a page at a time: the page image beside the text a scan read
  * off it.
@@ -135,7 +138,6 @@ export function DocumentView({
 		if (current !== undefined) onPlace(order.indexOf(current.page) + 1)
 	}
 
-	const scannedCount = pages.filter((one) => one.scans.length > 0).length
 	const unscanned = pages
 		.filter(
 			(one) =>
@@ -196,9 +198,10 @@ export function DocumentView({
 						</span>
 					)
 				}
-				subtitle={`${scannedCount} of ${pages.length} pages scanned`}
+				subtitle={scannedSubtitle(pages)}
 				actions={
 					<>
+						<ViewToggle />
 						{busy === 0 ? null : (
 							<>
 								<span className="text-12 text-muted">
@@ -329,32 +332,7 @@ export function DocumentView({
 	)
 }
 
-type PageMarks = {
-	selected: ReadonlySet<number>
-	running: ReadonlySet<number>
-	queued: ReadonlySet<number>
-	failures: ReadonlyMap<number, string>
-}
-
-/** How a page's dot reads in the page list, one entry per state. */
-const pageStates = {
-	failed: { label: 'failed', dot: 'bg-accent-edge' },
-	scanning: { label: 'scanning', dot: 'animate-pulse bg-faint' },
-	waiting: { label: 'waiting', dot: 'animate-pulse bg-faint' },
-	scanned: { label: 'scanned', dot: 'bg-green' },
-	unscanned: { label: 'not scanned', dot: 'border border-edge' },
-	missing: { label: 'no image', dot: 'border border-dashed border-faint' },
-} as const
-
-type PageStateName = keyof typeof pageStates
-
-function pageState(page: DocumentPage, marks: PageMarks): PageStateName {
-	if (marks.failures.has(page.page)) return 'failed'
-	if (marks.running.has(page.page)) return 'scanning'
-	if (marks.queued.has(page.page)) return 'waiting'
-	if (page.scans.length > 0) return 'scanned'
-	return page.hasImage ? 'unscanned' : 'missing'
-}
+type PageMarks = ScanState & { selected: ReadonlySet<number> }
 
 /** The page list. Rows reorder by dragging their grip, or by focusing the grip
  * and using Space and the arrow keys. */
@@ -517,20 +495,10 @@ function PageRow({
 				onClick={() => onPlace(place)}
 				type="button"
 			>
-				<span className="truncate">
-					{label === null ? `p. ${place}` : `${place}. ${label}`}
-				</span>
+				<span className="truncate">{pageMarker(place, label)}</span>
 				<PageState state={state} />
 			</button>
 		</li>
-	)
-}
-
-function PageState({ state }: { state: PageStateName }) {
-	const { label, dot } = pageStates[state]
-
-	return (
-		<span aria-label={label} className={cx('size-2 rounded-full', dot)} title={label} />
 	)
 }
 
@@ -666,31 +634,12 @@ function PageText({
 					</EmptySlot>
 				) : (
 					<>
-						{shown.text === '' ? (
-							<EmptyScan scan={shown} />
-						) : (
-							<p className="font-serif text-15 leading-relaxed whitespace-pre-wrap text-ink">
-								{shown.text}
-							</p>
-						)}
+						<ScanText scan={shown} />
 						<ScanMeta scan={shown} />
 					</>
 				)}
 			</div>
 		</>
-	)
-}
-
-/** Says why a scan came back with no text, from what the model reported. */
-function EmptyScan({ scan }: { scan: DocumentScan }) {
-	const outOfRoom = scan.finishReason === 'length'
-
-	return (
-		<Notice>
-			{outOfRoom
-				? `${ENGINES[scan.engine].label} ran out of room before it wrote any text, after ${(scan.outputTokens ?? 0).toLocaleString('en-GB')} tokens. Scan again, or try another model.`
-				: `${ENGINES[scan.engine].label} found no text on this page. If the page has text, a sharper or larger image may help, or another model may read it.`}
-		</Notice>
 	)
 }
 

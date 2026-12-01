@@ -50,6 +50,14 @@
       "migrations_dir": "./migrations",
     },
   ],
+  // The document library's PDFs and page images — docs/documents.md. Create the
+  // bucket once with `wrangler r2 bucket create scribble-documents`.
+  "r2_buckets": [
+    {
+      "binding": "DOCUMENTS",
+      "bucket_name": "scribble-documents",
+    },
+  ],
   // Inference runs on Cloudflare over this binding, and the model is named in
   // llm/model.ts and nowhere else. Workers Paid plan is required.
   //

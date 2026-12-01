@@ -1,0 +1,177 @@
+import { env, SELF } from 'cloudflare:test'
+import { beforeEach, describe, expect, it } from 'vitest'
+
+import {
+	type DocumentEntry,
+	documentDetailSchema,
+	documentListSchema,
+	documentReplySchema,
+	pageReplySchema,
+} from '../../src/shared/document'
+
+/** The document library over its HTTP routes. A scan calls a model, so these
+ * tests write scan rows directly and cover everything around them. */
+
+const base = 'https://harness.test/api/documents'
+
+beforeEach(async () => {
+	await env.DB.batch([
+		env.DB.prepare('DELETE FROM document_scan'),
+		env.DB.prepare('DELETE FROM document_page'),
+		env.DB.prepare('DELETE FROM document'),
+	])
+})
+
+async function created(title = 'A scan', pageCount = 3): Promise<DocumentEntry> {
+	const response = await SELF.fetch(base, {
+		method: 'POST',
+		body: JSON.stringify({ title, pageCount }),
+		headers: { 'Content-Type': 'application/json' },
+	})
+	expect(response.status).toBe(201)
+
+	return documentReplySchema.parse(await response.json()).document
+}
+
+function uploadImage(id: string, page: number, type = 'image/jpeg'): Promise<Response> {
+	return SELF.fetch(`${base}/${id}/pages/${page}/image`, {
+		method: 'PUT',
+		body: new Uint8Array([1, 2, 3]),
+		headers: { 'Content-Type': type },
+	})
+}
+
+async function insertScan(id: string, page: number, scanId: string, text: string) {
+	await env.DB.prepare(
+		`INSERT INTO document_scan (id, document_id, page, engine, text, created_at)
+		VALUES (?, ?, ?, 'moondream', ?, ?)`,
+	)
+		.bind(scanId, id, page, text, Date.now())
+		.run()
+}
+
+async function detail(id: string) {
+	const response = await SELF.fetch(`${base}/${id}`)
+	expect(response.status).toBe(200)
+
+	return documentDetailSchema.parse(await response.json())
+}
+
+describe('creating a document', () => {
+	it('lists it with no pages scanned', async () => {
+		const document = await created('Harbour records', 100)
+
+		const response = await SELF.fetch(base)
+		const { documents } = documentListSchema.parse(await response.json())
+
+		expect(documents).toEqual([document])
+		expect(document.pageCount).toBe(100)
+		expect(document.scannedCount).toBe(0)
+	})
+
+	it('refuses a document with no title', async () => {
+		const response = await SELF.fetch(base, {
+			method: 'POST',
+			body: JSON.stringify({ title: ' ', pageCount: 3 }),
+			headers: { 'Content-Type': 'application/json' },
+		})
+
+		expect(response.status).toBe(400)
+	})
+})
+
+describe('page images', () => {
+	it('marks a page as having an image once it is stored', async () => {
+		const { id } = await created()
+
+		expect((await uploadImage(id, 2)).status).toBe(204)
+
+		const { pages } = await detail(id)
+		expect(pages.map((page) => page.hasImage)).toEqual([false, true, false])
+	})
+
+	it('serves the stored image back', async () => {
+		const { id } = await created()
+		await uploadImage(id, 1, 'image/png')
+
+		const response = await SELF.fetch(`${base}/${id}/pages/1/image`)
+
+		expect(response.headers.get('Content-Type')).toBe('image/png')
+		expect(new Uint8Array(await response.arrayBuffer())).toEqual(
+			new Uint8Array([1, 2, 3]),
+		)
+	})
+
+	it('refuses a page past the end of the document', async () => {
+		const { id } = await created()
+
+		expect((await uploadImage(id, 4)).status).toBe(400)
+	})
+
+	it('refuses a body that is not an image', async () => {
+		const { id } = await created()
+
+		expect((await uploadImage(id, 1, 'application/pdf')).status).toBe(400)
+	})
+})
+
+describe('choosing a scan', () => {
+	it('switches the shown scan to another scan of the same page', async () => {
+		const { id } = await created()
+		await uploadImage(id, 1)
+		await insertScan(id, 1, 'first', 'one reading')
+		await insertScan(id, 1, 'second', 'another reading')
+
+		const response = await SELF.fetch(`${base}/${id}/pages/1`, {
+			method: 'PATCH',
+			body: JSON.stringify({ chosenScanId: 'second' }),
+			headers: { 'Content-Type': 'application/json' },
+		})
+		const { page } = pageReplySchema.parse(await response.json())
+
+		expect(page.chosenScanId).toBe('second')
+		expect(page.scans.map((scan) => scan.id)).toEqual(['first', 'second'])
+	})
+
+	it('refuses a scan from a different page', async () => {
+		const { id } = await created()
+		await uploadImage(id, 1)
+		await uploadImage(id, 2)
+		await insertScan(id, 2, 'elsewhere', 'page two')
+
+		const response = await SELF.fetch(`${base}/${id}/pages/1`, {
+			method: 'PATCH',
+			body: JSON.stringify({ chosenScanId: 'elsewhere' }),
+			headers: { 'Content-Type': 'application/json' },
+		})
+
+		expect(response.status).toBe(404)
+	})
+
+	it('counts a page as scanned once, however many scans it has', async () => {
+		const { id } = await created()
+		await uploadImage(id, 1)
+		await insertScan(id, 1, 'a', 'x')
+		await insertScan(id, 1, 'b', 'y')
+
+		expect((await detail(id)).document.scannedCount).toBe(1)
+	})
+})
+
+describe('deleting a document', () => {
+	it('removes its rows and its stored files', async () => {
+		const { id } = await created()
+		await uploadImage(id, 1)
+		await insertScan(id, 1, 'a', 'x')
+
+		expect((await SELF.fetch(`${base}/${id}`, { method: 'DELETE' })).status).toBe(204)
+
+		expect((await SELF.fetch(`${base}/${id}`)).status).toBe(404)
+		const left = await env.DOCUMENTS.list({ prefix: `documents/${id}/` })
+		expect(left.objects).toEqual([])
+		const scans = await env.DB.prepare('SELECT COUNT(*) AS n FROM document_scan').first<{
+			n: number
+		}>()
+		expect(scans?.n).toBe(0)
+	})
+})

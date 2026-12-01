@@ -7,6 +7,7 @@ import { routePartykitRequest } from 'partyserver'
 
 import { ArticleAgent } from './article-agent'
 import { articleIndex } from './article-index'
+import { documentIndex } from './documents/routes'
 
 // Re-exported so the Durable Object class ships with the Worker bundle.
 export { ArticleAgent }
@@ -18,6 +19,9 @@ app.get('/api/health', (c) => c.json({ ok: true }))
 // The article index, over D1 — `docs/articles.md`. Mounted ahead of the
 // catch-all below, which Hono would otherwise match first.
 app.route('/api/articles', articleIndex)
+
+// The document library, over D1 and R2 — `docs/documents.md`.
+app.route('/api/documents', documentIndex)
 
 // routeAgentRequest maps /agents/article-agent/:name onto the ArticleAgent
 // binding — the path segment is the binding name in kebab-case.

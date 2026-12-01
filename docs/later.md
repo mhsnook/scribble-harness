@@ -110,5 +110,5 @@ writer can read and export. Each step below works without the next.
    - `<figure>` and `<figcaption>` carry a figure image and its description.
    - `epub:type="pagebreak"` markers and a `page-list` nav keep the print page numbers,
      so a citation can still say "p. 47".
-   Amazon has deprecated MOBI, and Send to Kindle accepts EPUB, so EPUB is the one format
-   to build.
+     Amazon has deprecated MOBI, and Send to Kindle accepts EPUB, so EPUB is the one format
+     to build.

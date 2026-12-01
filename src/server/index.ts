@@ -8,10 +8,11 @@ import { routePartykitRequest } from 'partyserver'
 
 import { ArticleAgent } from './article-agent'
 import { articleIndex } from './article-index'
+import { DocumentRoom } from './documents/room'
 import { documentIndex } from './documents/routes'
 
-// Re-exported so the Durable Object class ships with the Worker bundle.
-export { ArticleAgent }
+// Re-exported so the Durable Object classes ship with the Worker bundle.
+export { ArticleAgent, DocumentRoom }
 
 const app = new Hono<{ Bindings: Env }>()
 

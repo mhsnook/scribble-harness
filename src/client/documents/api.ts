@@ -1,21 +1,19 @@
 import {
-	type DocumentDetail,
 	type DocumentEntry,
-	type DocumentPage,
-	documentDetailSchema,
 	documentListSchema,
 	documentReplySchema,
 	type NewDocument,
 	newPagesReplySchema,
 	type NewPages,
-	pageReplySchema,
+	type PageEdit,
 	type ScanEngine,
 } from '../../shared/document'
 import { send } from '../lib/http'
 
-/** The document library over HTTP — `docs/documents.md`. Answers are parsed, so
- * a route that drifts from the shared schema fails here with a sentence. Every
- * page is named by its key. */
+/** The document library over HTTP — `docs/documents.md`. Pages and scans
+ * arrive over the Document Room's socket instead, so a call that changes them
+ * answers nothing and the sync carries the result. Every page is named by its
+ * key. */
 
 const base = '/api/documents'
 
@@ -28,8 +26,8 @@ export async function fetchDocuments(): Promise<DocumentEntry[]> {
 	return documentListSchema.parse(await send(base)).documents
 }
 
-export async function fetchDocument(id: string): Promise<DocumentDetail> {
-	return documentDetailSchema.parse(await send(documentUrl(id)))
+export async function fetchDocument(id: string): Promise<DocumentEntry> {
+	return documentReplySchema.parse(await send(documentUrl(id))).document
 }
 
 export async function createDocument(sent: NewDocument): Promise<DocumentEntry> {
@@ -68,8 +66,12 @@ export async function deletePage(id: string, key: number): Promise<void> {
 	await send(`${documentUrl(id)}/pages/${key}`, { method: 'DELETE' })
 }
 
-export async function reorderPages(id: string, keys: readonly number[]): Promise<void> {
-	await send(`${documentUrl(id)}/order`, { method: 'PUT', json: { pages: keys } })
+/** Moves a page to right after the page with key `afterPage`, or first. */
+export async function movePage(id: string, key: number, afterPage: number | null) {
+	await send(`${documentUrl(id)}/move`, {
+		method: 'POST',
+		json: { page: key, afterPage },
+	})
 }
 
 /** Answers the keys of the new pages, in order. */
@@ -79,28 +81,22 @@ export async function addPages(id: string, sent: NewPages): Promise<number[]> {
 	return newPagesReplySchema.parse(answer).pages
 }
 
-export async function scanPage(
-	id: string,
-	key: number,
-	engine: ScanEngine,
-): Promise<DocumentPage> {
-	const answer = await send(`${documentUrl(id)}/pages/${key}/scans`, {
-		method: 'POST',
-		json: { engine },
-	})
-
-	return pageReplySchema.parse(answer).page
+/** Changes the scan a page shows, its name, or both. */
+export async function editPage(id: string, key: number, edit: PageEdit): Promise<void> {
+	await send(`${documentUrl(id)}/pages/${key}`, { method: 'PATCH', json: edit })
 }
 
-export async function chooseScan(
+export async function requestScans(
 	id: string,
-	key: number,
-	chosenScanId: string,
-): Promise<DocumentPage> {
-	const answer = await send(`${documentUrl(id)}/pages/${key}`, {
-		method: 'PATCH',
-		json: { chosenScanId },
+	keys: readonly number[],
+	engine: ScanEngine,
+): Promise<void> {
+	await send(`${documentUrl(id)}/scans`, {
+		method: 'POST',
+		json: { pages: keys, engine },
 	})
+}
 
-	return pageReplySchema.parse(answer).page
+export async function stopScans(id: string): Promise<void> {
+	await send(`${documentUrl(id)}/scans/stop`, { method: 'POST', json: {} })
 }

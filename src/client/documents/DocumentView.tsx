@@ -21,7 +21,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
 	costPer100Pages,
 	DEFAULT_ENGINE,
-	type DocumentDetail,
+	type DocumentEntry,
 	type DocumentPage,
 	type DocumentScan,
 	ENGINES,
@@ -45,7 +45,8 @@ import { AddPagesDialog } from './AddPagesDialog'
 import { pageImageUrl } from './api'
 import { imageExtensions, planUpload } from './pages'
 import { RenameButton, RenameField } from './RenameField'
-import type { PageAdding, ScanQueue } from './useDocuments'
+import type { ScanState } from './sync'
+import type { PageAdding } from './useDocuments'
 
 /** One document, a page at a time: the page image beside the text a scan read
  * off it.
@@ -54,22 +55,34 @@ import type { PageAdding, ScanQueue } from './useDocuments'
  * scans are stored under, and never changes. Its place is where it sits in the
  * reading order, counted from 1, and is what the writer sees and the URL holds. */
 
+/** The room's scan state, and the calls that ask it to scan or stop. */
+export type Scans = ScanState & {
+	add: (keys: readonly number[], engine: ScanEngine) => void
+	stop: () => void
+}
+
 export interface DocumentViewProps {
-	detail: DocumentDetail
+	document: DocumentEntry
+	/** In reading order. */
+	pages: readonly DocumentPage[]
 	/** The place of the page on screen. */
 	place: number
 	/** A place, or a step from the current place. The caller clamps it to the
 	 * document. */
 	onPlace: (place: number | ((current: number) => number)) => void
-	/** Every page key, in the new reading order. */
-	onReorder: (keys: number[]) => void
+	/** Moves the page with `key` to right after `afterPage`, or first when it is
+	 * null. `order` is every key as the writer dropped them, for showing the move
+	 * before the room confirms it. */
+	onMove: (key: number, afterPage: number | null, order: number[]) => void
 	adding: PageAdding
 	/** Stores an image for a page that has none, by key. */
 	onFill: (key: number, image: File) => void
 	/** The key of the page whose image is being stored. */
 	filling: number | null
-	queue: ScanQueue
+	scans: Scans
 	onChoose: (page: number, scanId: string) => void
+	/** Names a page by key. An empty name clears it. */
+	onName: (page: number, label: string) => void
 	/** Deletes the whole document, after the caller confirms. */
 	onDelete: () => void
 	/** Deletes one page by key. The view confirms first. */
@@ -79,21 +92,22 @@ export interface DocumentViewProps {
 }
 
 export function DocumentView({
-	detail,
+	document,
+	pages,
 	place,
 	onPlace,
-	onReorder,
+	onMove,
 	adding,
 	onFill,
 	filling,
-	queue,
+	scans,
 	onChoose,
+	onName,
 	onDelete,
 	onDeletePage,
 	onRename,
 	failure = null,
 }: DocumentViewProps) {
-	const { document, pages } = detail
 	const [engine, setEngine] = useState<ScanEngine>(DEFAULT_ENGINE)
 	const [selected, setSelected] = useState<ReadonlySet<number>>(new Set())
 	const [dropped, setDropped] = useState<File[] | null>(null)
@@ -114,19 +128,24 @@ export function DocumentView({
 		if (plan.kind === 'images') setDropped(plan.files)
 	}
 
-	const reorder = (keys: number[]) => {
-		onReorder(keys)
+	const move = (key: number, afterPage: number | null, order: number[]) => {
+		onMove(key, afterPage, order)
 		// Follows the page on screen to its new place, so a drag never swaps
 		// the page out from under the writer.
-		if (current !== undefined) onPlace(keys.indexOf(current.page) + 1)
+		if (current !== undefined) onPlace(order.indexOf(current.page) + 1)
 	}
 
 	const scannedCount = pages.filter((one) => one.scans.length > 0).length
 	const unscanned = pages
-		.filter((one) => one.hasImage && one.scans.length === 0)
+		.filter(
+			(one) =>
+				one.hasImage &&
+				one.scans.length === 0 &&
+				!scans.queued.has(one.page) &&
+				!scans.running.has(one.page),
+		)
 		.map((one) => one.page)
-	const queued = new Set(queue.queued)
-	const busy = queue.running.size + queued.size
+	const busy = scans.running.size + scans.queued.size
 
 	const toggle = (which: number) =>
 		setSelected((held) => {
@@ -136,7 +155,7 @@ export function DocumentView({
 		})
 
 	const scanSelected = () => {
-		queue.add(
+		scans.add(
 			[...selected].toSorted((a, b) => a - b),
 			engine,
 		)
@@ -183,10 +202,10 @@ export function DocumentView({
 						{busy === 0 ? null : (
 							<>
 								<span className="text-12 text-muted">
-									scanning {queue.running.size}
-									{queue.queued.length === 0 ? '' : ` · ${queue.queued.length} waiting`}
+									scanning {scans.running.size}
+									{scans.queued.size === 0 ? '' : ` · ${scans.queued.size} waiting`}
 								</span>
-								<Button onClick={queue.stop} size="sm" variant="quiet">
+								<Button onClick={scans.stop} size="sm" variant="quiet">
 									stop
 								</Button>
 							</>
@@ -199,7 +218,7 @@ export function DocumentView({
 						) : (
 							<Button
 								disabled={unscanned.length === 0}
-								onClick={() => queue.add(unscanned, engine)}
+								onClick={() => scans.add(unscanned, engine)}
 								size="sm"
 								variant="accent"
 							>
@@ -218,15 +237,15 @@ export function DocumentView({
 					<PageRail
 						adding={adding.progress}
 						current={place}
-						failures={queue.failures}
+						failures={scans.failures}
 						onAddFiles={offer}
 						onDelete={onDelete}
+						onMove={move}
 						onPlace={onPlace}
-						onReorder={reorder}
 						onToggle={toggle}
 						pages={pages}
-						queued={queued}
-						running={queue.running}
+						queued={scans.queued}
+						running={scans.running}
 						selected={selected}
 					/>
 					{current === undefined ? null : (
@@ -235,17 +254,20 @@ export function DocumentView({
 								<PageText
 									engine={engine}
 									failure={
-										queue.failures.get(current.page) ??
+										scans.failures.get(current.page) ??
 										refusal ??
 										adding.failure ??
 										failure
 									}
 									onChoose={(scanId) => onChoose(current.page, scanId)}
 									onDeletePage={() => setDeletingPage(true)}
-									onScan={() => queue.add([current.page], engine)}
+									onName={(label) => onName(current.page, label)}
+									onScan={() => scans.add([current.page], engine)}
 									page={current}
 									place={place}
-									scanning={queue.running.has(current.page) || queued.has(current.page)}
+									scanning={
+										scans.running.has(current.page) || scans.queued.has(current.page)
+									}
 								/>
 							</section>
 							<section className="flex min-w-0 flex-[2] flex-col bg-sunk">
@@ -341,7 +363,7 @@ function PageRail({
 	current,
 	adding,
 	onPlace,
-	onReorder,
+	onMove,
 	onToggle,
 	onAddFiles,
 	onDelete,
@@ -351,7 +373,7 @@ function PageRail({
 	current: number
 	adding: PageAdding['progress']
 	onPlace: (place: number) => void
-	onReorder: (keys: number[]) => void
+	onMove: (key: number, afterPage: number | null, order: number[]) => void
 	onToggle: (key: number) => void
 	onAddFiles: (files: File[]) => void
 	onDelete: () => void
@@ -365,9 +387,10 @@ function PageRail({
 
 	const dropped = ({ active, over }: DragEndEvent) => {
 		if (over === null || active.id === over.id) return
-		onReorder(
-			arrayMove(keys, keys.indexOf(Number(active.id)), keys.indexOf(Number(over.id))),
-		)
+		const key = Number(active.id)
+		const order = arrayMove(keys, keys.indexOf(key), keys.indexOf(Number(over.id)))
+		const at = order.indexOf(key)
+		onMove(key, at === 0 ? null : order[at - 1], order)
 	}
 
 	return (
@@ -389,6 +412,7 @@ function PageRail({
 								current={at + 1 === current}
 								hasImage={page.hasImage}
 								key={page.page}
+								label={page.label}
 								onPlace={onPlace}
 								onToggle={onToggle}
 								pageKey={page.page}
@@ -430,6 +454,7 @@ function PageRail({
 function PageRow({
 	pageKey,
 	place,
+	label,
 	current,
 	hasImage,
 	selected,
@@ -439,6 +464,7 @@ function PageRow({
 }: {
 	pageKey: number
 	place: number
+	label: string | null
 	current: boolean
 	hasImage: boolean
 	selected: boolean
@@ -491,7 +517,9 @@ function PageRow({
 				onClick={() => onPlace(place)}
 				type="button"
 			>
-				<span>p. {place}</span>
+				<span className="truncate">
+					{label === null ? `p. ${place}` : `${place}. ${label}`}
+				</span>
 				<PageState state={state} />
 			</button>
 		</li>
@@ -558,6 +586,7 @@ function PageText({
 	onScan,
 	onChoose,
 	onDeletePage,
+	onName,
 }: {
 	page: DocumentPage
 	place: number
@@ -567,14 +596,40 @@ function PageText({
 	onScan: () => void
 	onChoose: (scanId: string) => void
 	onDeletePage: () => void
+	onName: (label: string) => void
 }) {
 	const shown = shownScan(page)
+	const [naming, setNaming] = useState(false)
 
 	return (
 		<>
 			<div className="flex shrink-0 flex-col gap-2 border-b border-rule px-4 py-2">
 				<div className="flex items-center gap-2">
-					<span className="text-13 font-medium text-ink">Page {place}</span>
+					{naming ? (
+						<RenameField
+							allowEmpty
+							className="w-60"
+							label={`Name for page ${place}`}
+							onDone={(label) => {
+								setNaming(false)
+								if (label !== null) onName(label)
+							}}
+							title={page.label ?? ''}
+						/>
+					) : (
+						<span className="flex min-w-0 items-center gap-1.5 text-13 font-medium text-ink">
+							<span className="truncate">
+								Page {place}
+								{page.label === null ? null : (
+									<span className="font-normal text-muted"> · {page.label}</span>
+								)}
+							</span>
+							<RenameButton
+								onClick={() => setNaming(true)}
+								title={page.label === null ? `page ${place}` : page.label}
+							/>
+						</span>
+					)}
 					<Button className="ml-auto" onClick={onDeletePage} size="sm" variant="quiet">
 						delete page
 					</Button>
@@ -611,14 +666,31 @@ function PageText({
 					</EmptySlot>
 				) : (
 					<>
-						<p className="font-serif text-15 leading-relaxed whitespace-pre-wrap text-ink">
-							{shown.text === '' ? '(The model read no text on this page.)' : shown.text}
-						</p>
+						{shown.text === '' ? (
+							<EmptyScan scan={shown} />
+						) : (
+							<p className="font-serif text-15 leading-relaxed whitespace-pre-wrap text-ink">
+								{shown.text}
+							</p>
+						)}
 						<ScanMeta scan={shown} />
 					</>
 				)}
 			</div>
 		</>
+	)
+}
+
+/** Says why a scan came back with no text, from what the model reported. */
+function EmptyScan({ scan }: { scan: DocumentScan }) {
+	const outOfRoom = scan.finishReason === 'length'
+
+	return (
+		<Notice>
+			{outOfRoom
+				? `${ENGINES[scan.engine].label} ran out of room before it wrote any text, after ${(scan.outputTokens ?? 0).toLocaleString('en-GB')} tokens. Scan again, or try another model.`
+				: `${ENGINES[scan.engine].label} found no text on this page. If the page has text, a sharper or larger image may help, or another model may read it.`}
+		</Notice>
 	)
 }
 
@@ -633,7 +705,14 @@ function ScanMeta({ scan }: { scan: DocumentScan }) {
 	return (
 		<p className="label-meta">
 			{ENGINES[scan.engine].label} · {scan.inputTokens.toLocaleString('en-GB')} tokens in
-			· {scan.outputTokens.toLocaleString('en-GB')} out · ${usd.toFixed(4)}
+			· {scan.outputTokens.toLocaleString('en-GB')} out
+			{scan.reasoningTokens
+				? ` (${scan.reasoningTokens.toLocaleString('en-GB')} reasoning)`
+				: ''}
+			{scan.finishReason === null || scan.finishReason === 'stop'
+				? ''
+				: ` · stopped: ${scan.finishReason}`}
+			· ${usd.toFixed(4)}
 		</p>
 	)
 }

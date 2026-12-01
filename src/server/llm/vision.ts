@@ -10,10 +10,26 @@ import { gatewayFor } from './model'
  *
  * Moondream has its own task-shaped API; the others take chat messages.
  */
-const visionModels: Record<ScanEngine, { modelId: string; api: 'moondream' | 'chat' }> = {
+type VisionModel =
+	| { modelId: string; api: 'moondream' }
+	/** `noThinking` turns the model's reasoning off, because a transcription has
+	 * nothing to reason about and the reasoning is billed as output: a reasoning
+	 * model can spend its whole token budget thinking and return no text. Each
+	 * model names the switch its own way. */
+	| { modelId: string; api: 'chat'; noThinking: Record<string, boolean> }
+
+const visionModels: Record<ScanEngine, VisionModel> = {
+	gemma: {
+		modelId: '@cf/google/gemma-4-26b-a4b-it',
+		api: 'chat',
+		noThinking: { enable_thinking: false },
+	},
 	moondream: { modelId: '@cf/moondream/moondream3.1-9B-A2B', api: 'moondream' },
-	gemma: { modelId: '@cf/google/gemma-4-26b-a4b-it', api: 'chat' },
-	kimi: { modelId: '@cf/moonshotai/kimi-k2.6', api: 'chat' },
+	kimi: {
+		modelId: '@cf/moonshotai/kimi-k2.6',
+		api: 'chat',
+		noThinking: { thinking: false },
+	},
 }
 
 const instruction = [
@@ -27,11 +43,19 @@ export type ScanResult = {
 	text: string
 	inputTokens: number | null
 	outputTokens: number | null
+	/** Of the output, the tokens spent reasoning. Null when the model did not
+	 * report them. */
+	reasoningTokens: number | null
+	/** Why the model stopped, as it says it: `stop` for a finished answer,
+	 * `length` for one cut off at the token budget. */
+	finishReason: string | null
 }
 
-/** Long enough for the densest page we expect, and short of Moondream's ceiling
- * of 28,672, so a model that loops cannot run up the bill. */
-const maxTokens = 6000
+/** Each model's ceiling on output, set high, because a reasoning model that
+ * spends a low budget thinking answers with no text at all. Set rather than
+ * left out, because each model's own default can be lower still. Moondream
+ * documents 28,672 as its maximum. */
+const maxTokens = { moondream: 28_672, chat: 32_768 }
 
 export async function scanImage(
 	env: Env,
@@ -40,13 +64,15 @@ export async function scanImage(
 	contentType: string,
 ): Promise<ScanResult> {
 	const dataUri = `data:${contentType};base64,${toBase64(image)}`
-	const { modelId, api } = visionModels[engine]
+	const model = visionModels[engine]
 	// Typed as string so the call takes the catalogue-agnostic overload, because
 	// the generated `AiModels` does not list Moondream yet.
 	const run = (inputs: Record<string, unknown>) =>
-		env.AI.run(modelId as string, inputs, { gateway: gatewayFor(env) })
+		env.AI.run(model.modelId as string, inputs, { gateway: gatewayFor(env) })
 
-	return api === 'moondream' ? moondream(run, dataUri) : chat(run, dataUri)
+	return model.api === 'moondream'
+		? moondream(run, dataUri)
+		: chat(run, dataUri, model.noThinking)
 }
 
 type Run = (inputs: Record<string, unknown>) => Promise<unknown>
@@ -65,6 +91,7 @@ function toBase64(bytes: ArrayBuffer): string {
 
 const moondreamReply = z.object({
 	answer: z.string().nullable(),
+	finish_reason: z.string().nullish(),
 	metrics: z.record(z.string(), z.unknown()).nullish(),
 })
 
@@ -77,7 +104,7 @@ async function moondream(run: Run, image: string): Promise<ScanResult> {
 		// to reason about.
 		reasoning: false,
 		temperature: 0,
-		max_tokens: maxTokens,
+		max_tokens: maxTokens.moondream,
 	})
 	const reply = moondreamReply.parse(raw)
 
@@ -85,17 +112,36 @@ async function moondream(run: Run, image: string): Promise<ScanResult> {
 		text: (reply.answer ?? '').trim(),
 		inputTokens: tokenCount(reply.metrics, ['input_tokens', 'prompt_tokens']),
 		outputTokens: tokenCount(reply.metrics, ['output_tokens', 'completion_tokens']),
+		reasoningTokens: tokenCount(reply.metrics, ['reasoning_tokens']),
+		finishReason: reply.finish_reason ?? null,
 	}
 }
 
 const chatReply = z.object({
 	choices: z
-		.array(z.object({ message: z.object({ content: z.string().nullish() }) }))
+		.array(
+			z.object({
+				message: z.object({ content: z.string().nullish() }),
+				finish_reason: z.string().nullish(),
+			}),
+		)
 		.min(1),
-	usage: z.object({ prompt_tokens: z.number(), completion_tokens: z.number() }).nullish(),
+	usage: z
+		.object({
+			prompt_tokens: z.number(),
+			completion_tokens: z.number(),
+			completion_tokens_details: z
+				.object({ reasoning_tokens: z.number().nullish() })
+				.nullish(),
+		})
+		.nullish(),
 })
 
-async function chat(run: Run, image: string): Promise<ScanResult> {
+async function chat(
+	run: Run,
+	image: string,
+	noThinking: Record<string, boolean>,
+): Promise<ScanResult> {
 	const raw = await run({
 		messages: [
 			{
@@ -107,7 +153,8 @@ async function chat(run: Run, image: string): Promise<ScanResult> {
 			},
 		],
 		temperature: 0,
-		max_tokens: maxTokens,
+		max_tokens: maxTokens.chat,
+		chat_template_kwargs: noThinking,
 	})
 	const reply = chatReply.parse(raw)
 
@@ -115,6 +162,8 @@ async function chat(run: Run, image: string): Promise<ScanResult> {
 		text: (reply.choices[0].message.content ?? '').trim(),
 		inputTokens: reply.usage?.prompt_tokens ?? null,
 		outputTokens: reply.usage?.completion_tokens ?? null,
+		reasoningTokens: reply.usage?.completion_tokens_details?.reasoning_tokens ?? null,
+		finishReason: reply.choices[0].finish_reason ?? null,
 	}
 }
 

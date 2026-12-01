@@ -8,28 +8,31 @@ import { Dialog } from '../components/Dialog'
 import { Screen } from '../components/Frame'
 import { Loading } from '../components/Loading'
 import { DocumentView } from '../documents/DocumentView'
+import { useDocumentRoom } from '../documents/sync'
 import {
-	documentQuery,
+	documentEntryQuery,
 	useAddPages,
-	useChooseScan,
 	useDeleteDocument,
 	useDeletePage,
+	useEditPage,
 	useFillPage,
+	useMovePage,
 	useRenameDocument,
-	useReorderPages,
-	useScanQueue,
+	useScanRequests,
 } from '../documents/useDocuments'
 import { failureText } from '../lib/failure'
 
-/** One document, read page by page — `docs/documents.md`. The place of the page
- * on screen lives in the URL, so a reload or a shared link opens the same page. */
+/** One document, read page by page — `docs/documents.md`. Its name comes from
+ * the index; its pages, scans and scan jobs come live from its Document Room.
+ * The place of the page on screen lives in the URL, so a reload or a shared
+ * link opens the same page. */
 export const Route = createFileRoute('/documents/$documentId')({
 	component: DocumentRoute,
 	validateSearch: z.object({
 		page: z.coerce.number().int().positive().catch(1).default(1),
 	}),
 	loader: ({ context, params }) =>
-		context.queryClient.ensureQueryData(documentQuery(params.documentId)),
+		context.queryClient.ensureQueryData(documentEntryQuery(params.documentId)),
 	pendingComponent: () => (
 		<Screen>
 			<Loading>Opening the document…</Loading>
@@ -48,32 +51,49 @@ function DocumentRoute() {
 function DocumentScreen({ documentId }: { documentId: string }) {
 	const { page } = Route.useSearch()
 	const navigate = useNavigate({ from: Route.fullPath })
-	const { data } = useSuspenseQuery(documentQuery(documentId))
-	const queue = useScanQueue(documentId)
-	const chooser = useChooseScan(documentId)
+	const { data: document } = useSuspenseQuery(documentEntryQuery(documentId))
+	const room = useDocumentRoom(documentId)
+	const scanner = useScanRequests(documentId)
+	const pageEditor = useEditPage(documentId)
 	const renamer = useRenameDocument()
 	const pageDeleter = useDeletePage(documentId)
-	const reorderer = useReorderPages(documentId)
+	const mover = useMovePage(documentId)
 	const adding = useAddPages(documentId)
 	const filler = useFillPage(documentId)
 	const deleted = useDeleteDocument()
 	const [confirming, setConfirming] = useState(false)
 
-	const place = Math.min(page, Math.max(1, data.pages.length))
+	// Shows a dropped page in its new place while the move is out, and the room's
+	// order once it lands.
+	const pages =
+		mover.pending === null
+			? room.pages
+			: mover.pending.flatMap((key) => room.pages.find((one) => one.page === key) ?? [])
+	const place = Math.min(page, Math.max(1, pages.length))
+
+	if (!room.ready) {
+		return (
+			<Screen>
+				<Loading>Opening the document…</Loading>
+			</Screen>
+		)
+	}
 
 	return (
 		<Screen>
 			<DocumentView
 				adding={adding}
-				detail={data}
+				document={document}
 				failure={
-					chooser.failure ??
+					scanner.failure ??
+					pageEditor.failure ??
 					renamer.failure ??
-					reorderer.failure ??
+					mover.failure ??
 					filler.failure ??
 					pageDeleter.failure
 				}
-				onChoose={chooser.choose}
+				onChoose={pageEditor.choose}
+				onName={pageEditor.name}
 				onDelete={() => setConfirming(true)}
 				onDeletePage={pageDeleter.remove}
 				onRename={(title) => renamer.rename(documentId, title)}
@@ -81,16 +101,17 @@ function DocumentScreen({ documentId }: { documentId: string }) {
 					void navigate({
 						search: (held) => {
 							const wanted = typeof next === 'function' ? next(held.page ?? 1) : next
-							return { page: Math.min(Math.max(1, wanted), data.pages.length) }
+							return { page: Math.min(Math.max(1, wanted), pages.length) }
 						},
 						replace: true,
 					})
 				}
 				filling={filler.filling}
 				onFill={filler.fill}
-				onReorder={reorderer.reorder}
+				onMove={mover.move}
+				pages={pages}
 				place={place}
-				queue={queue}
+				scans={{ ...room, add: scanner.add, stop: scanner.stop }}
 			/>
 			<Dialog
 				actions={
@@ -115,7 +136,7 @@ function DocumentScreen({ documentId }: { documentId: string }) {
 				onClose={() => setConfirming(false)}
 				open={confirming}
 				subtitle={failureText("That document didn't delete.", deleted.error)}
-				title={`Delete ${data.document.title}?`}
+				title={`Delete ${document.title}?`}
 			>
 				<p className="text-13 text-muted">
 					This deletes the PDF, every page image, and every scan. It can't be undone.

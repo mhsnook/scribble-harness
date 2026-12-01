@@ -5,17 +5,22 @@ import { InlineInput } from '../components/Field'
 import { cx } from '../lib/cx'
 
 /**
- * A document's name as a field, opened from a pencil. Saves on Enter or on
- * leaving the field, and Escape keeps the old name. Answers null when nothing
- * changed.
+ * A name as a field, opened from a pencil. Saves on Enter or on leaving the
+ * field, and Escape keeps the old name. Answers null when nothing changed.
  */
 export function RenameField({
 	title,
 	onDone,
+	label = 'Document name',
+	allowEmpty = false,
 	className,
 }: {
 	title: string
 	onDone: (title: string | null) => void
+	/** Names the field for a screen reader. */
+	label?: string
+	/** Lets an empty name through, for a name that clearing removes. */
+	allowEmpty?: boolean
 	className?: string
 }) {
 	const [draft, setDraft] = useState(title)
@@ -33,14 +38,14 @@ export function RenameField({
 		if (done.current) return
 		done.current = true
 		const next = draft.trim()
-		onDone(save && next !== '' && next !== title ? next : null)
+		onDone(save && (next !== '' || allowEmpty) && next !== title ? next : null)
 	}
 
 	return (
 		<span className={cx('block min-w-0', className)} onBlur={() => finish(true)}>
 			<InlineInput
 				className="w-full border-edge"
-				label="Document name"
+				label={label}
 				onChange={setDraft}
 				onKeyDown={(event) => {
 					if (event.key === 'Enter') finish(true)

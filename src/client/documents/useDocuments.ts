@@ -1,36 +1,30 @@
-import {
-	type QueryClient,
-	queryOptions,
-	useMutation,
-	useQueryClient,
-} from '@tanstack/react-query'
+import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
-import type {
-	DocumentDetail,
-	DocumentEntry,
-	DocumentPage,
-	ScanEngine,
-} from '../../shared/document'
+import type { DocumentEntry, PageEdit, ScanEngine } from '../../shared/document'
 import { failureText } from '../lib/failure'
 import {
-	chooseScan,
-	createDocument,
 	addPages,
+	createDocument,
 	deleteDocument,
 	deletePage,
-	renameDocument,
-	reorderPages,
+	editPage,
 	fetchDocument,
 	fetchDocuments,
+	movePage,
+	renameDocument,
+	requestScans,
+	stopScans,
 	uploadPageImage,
 	uploadSource,
 } from './api'
 import { planUpload } from './pages'
 import { openPdf, renderImage, renderPage } from './render'
-import { addScans, type ScanState, stopScans, useScanState } from './scanQueue'
 
-/** The document library through TanStack Query — `docs/documents.md`. */
+/** The document library's index through TanStack Query, and the calls that
+ * change a document's room — `docs/documents.md`. Pages, scans and scan jobs
+ * are read from the room's sync in `sync.ts`, so these calls do not touch a
+ * cache of them. */
 
 export const documentsKey = ['documents'] as const
 
@@ -39,32 +33,12 @@ export const documentsQuery = queryOptions({
 	queryFn: fetchDocuments,
 })
 
-export const documentQuery = (id: string) =>
+/** One document's index row: its name and counts. */
+export const documentEntryQuery = (id: string) =>
 	queryOptions({
 		queryKey: [...documentsKey, id] as const,
 		queryFn: () => fetchDocument(id),
 	})
-
-/** Changes one page in a cached document. The document's counts are left as
- * they are, because the reader derives its own from `pages`. */
-function updatePage(
-	client: QueryClient,
-	id: string,
-	key: number,
-	change: (page: DocumentPage) => DocumentPage,
-): void {
-	client.setQueryData<DocumentDetail>(documentQuery(id).queryKey, (held) =>
-		held === undefined
-			? held
-			: {
-					...held,
-					pages: held.pages.map((one) => (one.page === key ? change(one) : one)),
-				},
-	)
-}
-
-const keepPage = (client: QueryClient, id: string, page: DocumentPage) =>
-	updatePage(client, id, page.page, () => page)
 
 export type UploadProgress =
 	| { phase: 'idle' }
@@ -181,10 +155,8 @@ export type PageAdding = {
 
 /** Adds images to an open document, as new pages at a place in its order. */
 export function useAddPages(id: string): PageAdding {
-	const client = useQueryClient()
 	const [progress, setProgress] = useState<PageAdding['progress']>(null)
 	const [error, setError] = useState<unknown>(null)
-	const detail = documentQuery(id).queryKey
 
 	const add = async (images: readonly File[], afterPage: number | null) => {
 		setError(null)
@@ -192,7 +164,6 @@ export function useAddPages(id: string): PageAdding {
 		setProgress({ done: 0, total })
 		try {
 			const keys = await addPages(id, { afterPage, count: total })
-			void client.invalidateQueries({ queryKey: detail })
 			await storePages(
 				id,
 				keys,
@@ -203,50 +174,44 @@ export function useAddPages(id: string): PageAdding {
 			setError(thrown)
 		} finally {
 			setProgress(null)
-			await client.invalidateQueries({ queryKey: documentsKey })
 		}
 	}
 
 	return { progress, failure: failureText("Those pages didn't add.", error), add }
 }
 
-/** Moves pages in the cached order first, so a drag lands at once, and reads
- * the document back when the server refuses. */
-export function useReorderPages(id: string) {
-	const client = useQueryClient()
-	const detail = documentQuery(id).queryKey
-
-	const reordered = useMutation({
-		mutationFn: (keys: readonly number[]) => reorderPages(id, keys),
-		onMutate: async (keys) => {
-			// Cancels a read already in flight, because it would land after this
-			// write and put the old order back.
-			await client.cancelQueries({ queryKey: detail })
-			client.setQueryData<DocumentDetail>(detail, (held) => {
-				if (held === undefined) return held
-				const byKey = new Map(held.pages.map((page) => [page.page, page]))
-				return { ...held, pages: keys.flatMap((key) => byKey.get(key) ?? []) }
-			})
-		},
-		onError: () => client.invalidateQueries({ queryKey: detail }),
+/**
+ * Moves a page. The order shows the move at once, from `pending`, and the
+ * room's sync takes over when it lands, so a drop does not snap back while
+ * the request is out.
+ */
+export function useMovePage(id: string) {
+	const moved = useMutation({
+		mutationFn: ({
+			key,
+			afterPage,
+		}: {
+			key: number
+			afterPage: number | null
+			order: number[]
+		}) => movePage(id, key, afterPage),
 	})
 
 	return {
-		reorder: (keys: readonly number[]) => reordered.mutate(keys),
-		failure: failureText("That order didn't save.", reordered.error),
+		move: (key: number, afterPage: number | null, order: number[]) =>
+			moved.mutate({ key, afterPage, order }),
+		/** Every key in the order the writer just dropped, while the move is out. */
+		pending: moved.isPending ? moved.variables.order : null,
+		failure: failureText("That move didn't save.", moved.error),
 	}
 }
 
 /** Stores the image for a page that has none, which is how a writer fills a
  * page an interrupted upload left blank. */
 export function useFillPage(id: string) {
-	const client = useQueryClient()
-
 	const filled = useMutation({
 		mutationFn: async ({ key, image }: { key: number; image: File }) =>
 			uploadPageImage(id, key, await renderImage(image)),
-		onSuccess: (_, { key }) =>
-			updatePage(client, id, key, (page) => ({ ...page, hasImage: true })),
 	})
 
 	return {
@@ -262,7 +227,7 @@ export function useDeleteDocument() {
 	return useMutation({
 		mutationFn: deleteDocument,
 		onSuccess: (_, id) => {
-			client.removeQueries({ queryKey: documentQuery(id).queryKey })
+			client.removeQueries({ queryKey: documentEntryQuery(id).queryKey })
 			return client.invalidateQueries({ queryKey: documentsKey, exact: true })
 		},
 	})
@@ -276,9 +241,7 @@ export function useRenameDocument() {
 		mutationFn: ({ id, title }: { id: string; title: string }) =>
 			renameDocument(id, title),
 		onSuccess: (document) => {
-			client.setQueryData<DocumentDetail>(documentQuery(document.id).queryKey, (held) =>
-				held === undefined ? held : { ...held, document },
-			)
+			client.setQueryData(documentEntryQuery(document.id).queryKey, document)
 			client.setQueryData<DocumentEntry[]>(documentsKey, (held) =>
 				held?.map((one) => (one.id === document.id ? document : one)),
 			)
@@ -291,25 +254,8 @@ export function useRenameDocument() {
 	}
 }
 
-/** Takes a page out of the cached order first, so it leaves the list at once,
- * and reads the document back when the server refuses. */
 export function useDeletePage(id: string) {
-	const client = useQueryClient()
-	const detail = documentQuery(id).queryKey
-
-	const removed = useMutation({
-		mutationFn: (key: number) => deletePage(id, key),
-		onMutate: async (key) => {
-			await client.cancelQueries({ queryKey: detail })
-			client.setQueryData<DocumentDetail>(detail, (held) =>
-				held === undefined
-					? held
-					: { ...held, pages: held.pages.filter((page) => page.page !== key) },
-			)
-		},
-		onError: () => client.invalidateQueries({ queryKey: detail }),
-		onSettled: () => client.invalidateQueries({ queryKey: documentsKey, exact: true }),
-	})
+	const removed = useMutation({ mutationFn: (key: number) => deletePage(id, key) })
 
 	return {
 		remove: (key: number) => removed.mutate(key),
@@ -317,39 +263,34 @@ export function useDeletePage(id: string) {
 	}
 }
 
-export function useChooseScan(id: string) {
-	const client = useQueryClient()
-
-	const chosen = useMutation({
-		mutationFn: ({ page, scanId }: { page: number; scanId: string }) =>
-			chooseScan(id, page, scanId),
-		onSuccess: (page) => keepPage(client, id, page),
+/** Changes the scan a page shows, or its name. */
+export function useEditPage(id: string) {
+	const edited = useMutation({
+		mutationFn: ({ key, edit }: { key: number; edit: PageEdit }) =>
+			editPage(id, key, edit),
 	})
 
 	return {
-		choose: (page: number, scanId: string) => chosen.mutate({ page, scanId }),
-		failure: failureText("That choice didn't save.", chosen.error),
+		choose: (key: number, scanId: string) =>
+			edited.mutate({ key, edit: { chosenScanId: scanId } }),
+		name: (key: number, label: string) => edited.mutate({ key, edit: { label } }),
+		failure: failureText("That change didn't save.", edited.error),
 	}
 }
 
-export type ScanQueue = ScanState & {
-	add: (pages: readonly number[], engine: ScanEngine) => void
-	stop: () => void
-}
-
-/** One document's scans, read from the tab-wide queue in `scanQueue.ts`, so a
- * batch outlives this screen. */
-export function useScanQueue(id: string): ScanQueue {
-	const client = useQueryClient()
+/** Asking the room to scan pages, or to stop. The room runs the scans and its
+ * sync shows them, so nothing here tracks them. */
+export function useScanRequests(id: string) {
+	const requested = useMutation({
+		mutationFn: ({ keys, engine }: { keys: readonly number[]; engine: ScanEngine }) =>
+			requestScans(id, keys, engine),
+	})
+	const stopped = useMutation({ mutationFn: () => stopScans(id) })
 
 	return {
-		...useScanState(id),
-		add: (pages, engine) =>
-			addScans(id, pages, engine, {
-				onPage: (page) => keepPage(client, id, page),
-				onDone: () =>
-					void client.invalidateQueries({ queryKey: documentsKey, exact: true }),
-			}),
-		stop: () => stopScans(id),
+		add: (keys: readonly number[], engine: ScanEngine) =>
+			requested.mutate({ keys, engine }),
+		stop: () => stopped.mutate(),
+		failure: failureText("Those scans didn't start.", requested.error ?? stopped.error),
 	}
 }

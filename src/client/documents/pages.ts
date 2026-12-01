@@ -6,10 +6,28 @@ import { shortDate } from '../lib/when'
  * so it runs without a browser.
  */
 
+/** The image formats `renderImage` can draw, by extension, with the MIME type a
+ * browser gives each one. */
+const imageFormats = {
+	jpg: 'image/jpeg',
+	jpeg: 'image/jpeg',
+	gif: 'image/gif',
+	png: 'image/png',
+	webp: 'image/webp',
+	avif: 'image/avif',
+	bmp: 'image/bmp',
+	heic: 'image/heic',
+	heif: 'image/heif',
+} as const
+
+const imageTypes = new Set<string>(Object.values(imageFormats))
+
 /** For a file input's `accept`. Extensions rather than `application/pdf,image/*`,
  * because some file dialogs turn a list of types into a filter menu that opens
  * on the first type and hides the rest. */
-export const imageExtensions = '.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif'
+export const imageExtensions = Object.keys(imageFormats)
+	.map((ext) => `.${ext}`)
+	.join(',')
 export const pdfOrImageExtensions = `.pdf,${imageExtensions}`
 
 export type PickedFile = { name: string; type: string }
@@ -19,10 +37,20 @@ export type UploadPlan<F extends PickedFile> =
 	| { kind: 'images'; files: F[]; title: string }
 	| { kind: 'refused'; reason: string }
 
-const isPdf = (file: PickedFile) =>
-	file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
+const extension = (name: string) => /\.([^.]+)$/.exec(name)?.[1].toLowerCase() ?? ''
 
-const isImage = (file: PickedFile) => file.type.startsWith('image/')
+// Each check reads the extension as well as `type`, because some apps and drag
+// sources hand over a file whose `type` is empty.
+const isPdf = (file: PickedFile) =>
+	file.type === 'application/pdf' || extension(file.name) === 'pdf'
+
+const isImage = (file: PickedFile) =>
+	imageTypes.has(file.type) || Object.hasOwn(imageFormats, extension(file.name))
+
+/** HEIC and HEIF need a decoder of their own, because Chrome and Firefox
+ * cannot draw them. */
+export const isHeic = (file: PickedFile) =>
+	/^image\/hei[cf]/.test(file.type) || /^hei[cf]$/.test(extension(file.name))
 
 /** Numeric-aware, so "page 2" sorts before "page 10" and screenshot names that
  * carry a timestamp sort in the order they were taken. */
@@ -42,7 +70,10 @@ export function planUpload<F extends PickedFile>(
 	}
 
 	if (!files.every(isImage)) {
-		return { kind: 'refused', reason: 'Only PDFs and images can be added.' }
+		return {
+			kind: 'refused',
+			reason: `Only PDFs and images can be added (pdf, ${Object.keys(imageFormats).join(', ')}).`,
+		}
 	}
 
 	const ordered = files.toSorted((a, b) => byName.compare(a.name, b.name))

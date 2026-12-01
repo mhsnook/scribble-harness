@@ -43,10 +43,11 @@ import { cx } from '../lib/cx'
 import { dateAndTime } from '../lib/when'
 import { AddPagesDialog } from './AddPagesDialog'
 import { pageImageUrl } from './api'
-import { imageExtensions, planUpload } from './pages'
+import { imageExtensions, pageMarker, planUpload } from './pages'
 import { RenameButton, RenameField } from './RenameField'
 import type { ScanState } from './sync'
 import type { PageAdding } from './useDocuments'
+import { ViewToggle } from './ViewToggle'
 
 /** One document, a page at a time: the page image beside the text a scan read
  * off it.
@@ -199,6 +200,7 @@ export function DocumentView({
 				subtitle={`${scannedCount} of ${pages.length} pages scanned`}
 				actions={
 					<>
+						<ViewToggle documentId={document.id} place={place} view="pages" />
 						{busy === 0 ? null : (
 							<>
 								<span className="text-12 text-muted">
@@ -329,14 +331,10 @@ export function DocumentView({
 	)
 }
 
-type PageMarks = {
-	selected: ReadonlySet<number>
-	running: ReadonlySet<number>
-	queued: ReadonlySet<number>
-	failures: ReadonlyMap<number, string>
-}
+type PageMarks = ScanState & { selected: ReadonlySet<number> }
 
-/** How a page's dot reads in the page list, one entry per state. */
+/** How a page's dot reads in the page list and the reading view, one entry
+ * per state. */
 const pageStates = {
 	failed: { label: 'failed', dot: 'bg-accent-edge' },
 	scanning: { label: 'scanning', dot: 'animate-pulse bg-faint' },
@@ -346,9 +344,9 @@ const pageStates = {
 	missing: { label: 'no image', dot: 'border border-dashed border-faint' },
 } as const
 
-type PageStateName = keyof typeof pageStates
+export type PageStateName = keyof typeof pageStates
 
-function pageState(page: DocumentPage, marks: PageMarks): PageStateName {
+export function pageState(page: DocumentPage, marks: ScanState): PageStateName {
 	if (marks.failures.has(page.page)) return 'failed'
 	if (marks.running.has(page.page)) return 'scanning'
 	if (marks.queued.has(page.page)) return 'waiting'
@@ -517,16 +515,14 @@ function PageRow({
 				onClick={() => onPlace(place)}
 				type="button"
 			>
-				<span className="truncate">
-					{label === null ? `p. ${place}` : `${place}. ${label}`}
-				</span>
+				<span className="truncate">{pageMarker(place, label)}</span>
 				<PageState state={state} />
 			</button>
 		</li>
 	)
 }
 
-function PageState({ state }: { state: PageStateName }) {
+export function PageState({ state }: { state: PageStateName }) {
 	const { label, dot } = pageStates[state]
 
 	return (
@@ -682,7 +678,7 @@ function PageText({
 }
 
 /** Says why a scan came back with no text, from what the model reported. */
-function EmptyScan({ scan }: { scan: DocumentScan }) {
+export function EmptyScan({ scan }: { scan: DocumentScan }) {
 	const outOfRoom = scan.finishReason === 'length'
 
 	return (

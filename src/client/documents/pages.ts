@@ -77,3 +77,9 @@ export function imagesTitle(names: readonly string[], now: number = Date.now()):
 
 	return shared.length >= 3 ? shared : `${names.length} images, ${shortDate(now)}`
 }
+
+/** How the page list and the reading view name a page: "3. diagrams" for a
+ * named page, "p. 3" otherwise. */
+export function pageMarker(place: number, label: string | null): string {
+	return label === null ? `p. ${place}` : `${place}. ${label}`
+}

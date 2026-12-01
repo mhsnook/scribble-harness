@@ -15,6 +15,7 @@ import { Route as AreaBoardRouteImport } from './routes/_area.board'
 import { Route as AArticleIdRouteImport } from './routes/a.$articleId'
 import { Route as DocumentsIndexRouteImport } from './routes/documents.index'
 import { Route as DocumentsDocumentIdRouteImport } from './routes/documents.$documentId'
+import { Route as DocumentsDocumentIdReadRouteImport } from './routes/documents.$documentId_.read'
 
 const AreaRoute = AreaRouteImport.update({
   id: '/_area',
@@ -45,6 +46,11 @@ const DocumentsDocumentIdRoute = DocumentsDocumentIdRouteImport.update({
   path: '/documents/$documentId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DocumentsDocumentIdReadRoute = DocumentsDocumentIdReadRouteImport.update({
+  id: '/documents/$documentId_/read',
+  path: '/documents/$documentId/read',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AreaIndexRoute
@@ -52,6 +58,7 @@ export interface FileRoutesByFullPath {
   '/a/$articleId': typeof AArticleIdRoute
   '/documents/$documentId': typeof DocumentsDocumentIdRoute
   '/documents/': typeof DocumentsIndexRoute
+  '/documents/$documentId/read': typeof DocumentsDocumentIdReadRoute
 }
 export interface FileRoutesByTo {
   '/board': typeof AreaBoardRoute
@@ -59,6 +66,7 @@ export interface FileRoutesByTo {
   '/documents/$documentId': typeof DocumentsDocumentIdRoute
   '/': typeof AreaIndexRoute
   '/documents': typeof DocumentsIndexRoute
+  '/documents/$documentId/read': typeof DocumentsDocumentIdReadRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -68,13 +76,25 @@ export interface FileRoutesById {
   '/documents/$documentId': typeof DocumentsDocumentIdRoute
   '/_area/': typeof AreaIndexRoute
   '/documents/': typeof DocumentsIndexRoute
+  '/documents/$documentId_/read': typeof DocumentsDocumentIdReadRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/board' | '/a/$articleId' | '/documents/$documentId' | '/documents/'
+    | '/'
+    | '/board'
+    | '/a/$articleId'
+    | '/documents/$documentId'
+    | '/documents/'
+    | '/documents/$documentId/read'
   fileRoutesByTo: FileRoutesByTo
-  to: '/board' | '/a/$articleId' | '/documents/$documentId' | '/' | '/documents'
+  to:
+    | '/board'
+    | '/a/$articleId'
+    | '/documents/$documentId'
+    | '/'
+    | '/documents'
+    | '/documents/$documentId/read'
   id:
     | '__root__'
     | '/_area'
@@ -83,6 +103,7 @@ export interface FileRouteTypes {
     | '/documents/$documentId'
     | '/_area/'
     | '/documents/'
+    | '/documents/$documentId_/read'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -90,6 +111,7 @@ export interface RootRouteChildren {
   AArticleIdRoute: typeof AArticleIdRoute
   DocumentsDocumentIdRoute: typeof DocumentsDocumentIdRoute
   DocumentsIndexRoute: typeof DocumentsIndexRoute
+  DocumentsDocumentIdReadRoute: typeof DocumentsDocumentIdReadRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -136,6 +158,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocumentsDocumentIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/documents/$documentId_/read': {
+      id: '/documents/$documentId_/read'
+      path: '/documents/$documentId/read'
+      fullPath: '/documents/$documentId/read'
+      preLoaderRoute: typeof DocumentsDocumentIdReadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -156,6 +185,7 @@ const rootRouteChildren: RootRouteChildren = {
   AArticleIdRoute: AArticleIdRoute,
   DocumentsDocumentIdRoute: DocumentsDocumentIdRoute,
   DocumentsIndexRoute: DocumentsIndexRoute,
+  DocumentsDocumentIdReadRoute: DocumentsDocumentIdReadRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

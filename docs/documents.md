@@ -150,10 +150,25 @@ saves the choice, and the page's name.
 A writer-edited or model-cleaned version of a page would be one more `scan` row with its own
 `engine` value, so the chooser and the shown-scan rule would need no change.
 
+## Reading the whole text
+
+`/documents/:id/read` shows every page's shown scan in reading order, one scrollable page,
+each page after its marker ("3. diagrams", or "p. 3"). It reads the same room through
+`useDocumentRoom`, so it has no server route of its own. **page by page** and **full text**
+in the title bar switch between the two readers and keep the page the writer is on, because
+both hold it in `?page=`. A page with no text says why in its place: it has no image, it is
+not scanned yet, it is waiting or being scanned, or its scan failed.
+
+Ctrl+F, or ⌘F on a Mac, opens a search over the whole text. The search ignores case, and a
+space in the query matches any run of whitespace, so a phrase matches across a line break in
+the scan. Enter and Shift+Enter step through the matches, and **open page N** opens the
+current match's page in the page-by-page reader, as a page marker does. The search logic is
+in `src/client/documents/reading.ts`.
+
 ## Not built yet
 
 - Scanning a page in parts (halves or columns), joined afterwards, for pages a model reads
   poorly whole.
 - A text-model cleanup pass over a scan, kept as one more scan of the page.
-- Search over the scanned text.
+- Search across every document's scanned text. The reading view searches one document.
 - A text-model pass that joins sentences across pages and marks chapter breaks.

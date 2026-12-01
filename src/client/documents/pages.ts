@@ -1,3 +1,5 @@
+import { shortDate } from '../lib/when'
+
 /**
  * Decides what a set of picked files becomes: one PDF, or a stack of images
  * taken as pages in filename order. Kept apart from the drawing in `render.ts`
@@ -26,7 +28,10 @@ const isImage = (file: PickedFile) => file.type.startsWith('image/')
  * carry a timestamp sort in the order they were taken. */
 const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 
-export function planUpload<F extends PickedFile>(files: readonly F[]): UploadPlan<F> {
+export function planUpload<F extends PickedFile>(
+	files: readonly F[],
+	now: number = Date.now(),
+): UploadPlan<F> {
 	if (files.length === 0) return { kind: 'refused', reason: 'No files were picked.' }
 
 	const pdfs = files.filter(isPdf)
@@ -45,7 +50,10 @@ export function planUpload<F extends PickedFile>(files: readonly F[]): UploadPla
 	return {
 		kind: 'images',
 		files: ordered,
-		title: imagesTitle(ordered.map((f) => f.name)),
+		title: imagesTitle(
+			ordered.map((f) => f.name),
+			now,
+		),
 	}
 }
 
@@ -54,10 +62,10 @@ function stem(name: string): string {
 }
 
 /** The name the images share, without the numbering that tells them apart, or
- * a count when they share too little to name. */
-export function imagesTitle(names: readonly string[]): string {
+ * a count and the day they were added when they share too little to name. */
+export function imagesTitle(names: readonly string[], now: number = Date.now()): string {
 	const stems = names.map(stem)
-	if (stems.length === 1) return stems[0] || '1 image'
+	if (stems.length === 1) return stems[0] || `1 image, ${shortDate(now)}`
 
 	let shared = stems[0]
 	for (const one of stems.slice(1)) {
@@ -67,5 +75,5 @@ export function imagesTitle(names: readonly string[]): string {
 	}
 	shared = shared.replace(/[\s\d._\-–—,:()[\]]+$/, '').trim()
 
-	return shared.length >= 3 ? shared : `${names.length} images`
+	return shared.length >= 3 ? shared : `${names.length} images, ${shortDate(now)}`
 }

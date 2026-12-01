@@ -57,7 +57,9 @@ describe('naming a stack of images', () => {
 		).toBe('Screenshot 2026-12-01 at')
 	})
 
-	it('counts them when they share too little to name', () => {
-		expect(imagesTitle(['a.png', 'b.png', 'c.png'])).toBe('3 images')
+	it('counts them, with the day they were added, when they share too little to name', () => {
+		const now = new Date(2026, 11, 1).getTime()
+
+		expect(imagesTitle(['a.png', 'b.png', 'c.png'], now)).toBe('3 images, 1 dec')
 	})
 })

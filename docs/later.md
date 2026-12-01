@@ -85,3 +85,30 @@ Plan holds. They then build specificity where they want it and leave the rest so
 The reason it is not built: the shape only becomes clear once the Plan Panel is something
 to touch. ADR 0002 records why auto-distributing silently is rejected, and that still
 holds — this is the version the writer rules on.
+
+## Structured pages and book export
+
+Grows the document library (`docs/documents.md`) from "text per page" toward a book the
+writer can read and export. Each step below works without the next.
+
+1. **Typed blocks.** A scan returns blocks, not one string: body, heading, chapter number,
+   page number, running header, footnote, endnote, figure caption. The page number and
+   running header move into the page's metadata and out of the body text. A vision model
+   asked for structured output can do a first pass; the writer corrects it.
+2. **Writer labels.** The writer selects text in a scan and labels it with one of those
+   types. A labelled scan is the "edited by the writer" version that `docs/documents.md`
+   already leaves room for, stored as one more scan of the page.
+3. **Figures and regions.** The writer draws a rectangle on the page image to mark a
+   figure, and links a caption or description to it. Moondream's `detect` task returns
+   bounding boxes for a phrase such as "figure" or "footnote", which could suggest the
+   rectangles.
+4. **Notes across pages.** Note references in the body are linked to the notes they point
+   to, including endnotes collected at the end of a chapter or the book.
+5. **EPUB export.** Typed blocks map onto EPUB 3 directly, so the builder needs no model:
+   - `epub:type="noteref"` and `footnote`/`endnote` give pop-up notes in Apple Books and
+     Kobo, so reading a note does not lose the page.
+   - `<figure>` and `<figcaption>` carry a figure image and its description.
+   - `epub:type="pagebreak"` markers and a `page-list` nav keep the print page numbers,
+     so a citation can still say "p. 47".
+     Amazon has deprecated MOBI, and Send to Kindle accepts EPUB, so EPUB is the one format
+     to build.

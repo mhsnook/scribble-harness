@@ -32,7 +32,8 @@ import {
 } from '../../shared/document'
 import { Button } from '../components/Button'
 import { Chip } from '../components/Chip'
-import { EmptySlot, InlineInput } from '../components/Field'
+import { Dialog } from '../components/Dialog'
+import { EmptySlot } from '../components/Field'
 import { FileDrop } from '../components/FileDrop'
 import { FilePick } from '../components/FilePick'
 import { FrameBody } from '../components/Frame'
@@ -43,6 +44,7 @@ import { dateAndTime } from '../lib/when'
 import { AddPagesDialog } from './AddPagesDialog'
 import { pageImageUrl } from './api'
 import { imageExtensions, planUpload } from './pages'
+import { RenameButton, RenameField } from './RenameField'
 import type { PageAdding, ScanQueue } from './useDocuments'
 
 /** One document, a page at a time: the page image beside the text a scan read
@@ -68,7 +70,10 @@ export interface DocumentViewProps {
 	filling: number | null
 	queue: ScanQueue
 	onChoose: (page: number, scanId: string) => void
+	/** Deletes the whole document, after the caller confirms. */
 	onDelete: () => void
+	/** Deletes one page by key. The view confirms first. */
+	onDeletePage: (key: number) => void
 	onRename: (title: string) => void
 	failure?: string | null
 }
@@ -84,6 +89,7 @@ export function DocumentView({
 	queue,
 	onChoose,
 	onDelete,
+	onDeletePage,
 	onRename,
 	failure = null,
 }: DocumentViewProps) {
@@ -92,6 +98,8 @@ export function DocumentView({
 	const [selected, setSelected] = useState<ReadonlySet<number>>(new Set())
 	const [dropped, setDropped] = useState<File[] | null>(null)
 	const [refusal, setRefusal] = useState<string | null>(null)
+	const [renaming, setRenaming] = useState(false)
+	const [deletingPage, setDeletingPage] = useState(false)
 	const current = pages[place - 1]
 
 	const offer = (files: File[]) => {
@@ -153,7 +161,21 @@ export function DocumentView({
 			<TitleBar
 				back={<BackLink to="/documents">Documents</BackLink>}
 				title={
-					<TitleInput key={document.title} onRename={onRename} title={document.title} />
+					renaming ? (
+						<RenameField
+							className="w-[min(32rem,40vw)]"
+							onDone={(title) => {
+								setRenaming(false)
+								if (title !== null) onRename(title)
+							}}
+							title={document.title}
+						/>
+					) : (
+						<span className="flex items-center gap-1.5">
+							{document.title}
+							<RenameButton onClick={() => setRenaming(true)} title={document.title} />
+						</span>
+					)
 				}
 				subtitle={`${scannedCount} of ${pages.length} pages scanned`}
 				actions={
@@ -198,6 +220,7 @@ export function DocumentView({
 						current={place}
 						failures={queue.failures}
 						onAddFiles={offer}
+						onDelete={onDelete}
 						onPlace={onPlace}
 						onReorder={reorder}
 						onToggle={toggle}
@@ -208,16 +231,7 @@ export function DocumentView({
 					/>
 					{current === undefined ? null : (
 						<>
-							<section className="flex min-w-0 flex-1 flex-col border-r border-rule bg-sunk">
-								<PageImage
-									documentId={document.id}
-									filling={filling === current.page}
-									onFill={(image) => onFill(current.page, image)}
-									page={current}
-									place={place}
-								/>
-							</section>
-							<section className="flex min-w-0 flex-1 flex-col bg-surface">
+							<section className="flex min-w-0 flex-[3] flex-col border-r border-rule bg-surface">
 								<PageText
 									engine={engine}
 									failure={
@@ -227,11 +241,20 @@ export function DocumentView({
 										failure
 									}
 									onChoose={(scanId) => onChoose(current.page, scanId)}
-									onDelete={onDelete}
+									onDeletePage={() => setDeletingPage(true)}
 									onScan={() => queue.add([current.page], engine)}
 									page={current}
 									place={place}
 									scanning={queue.running.has(current.page) || queued.has(current.page)}
+								/>
+							</section>
+							<section className="flex min-w-0 flex-[2] flex-col bg-sunk">
+								<PageImage
+									documentId={document.id}
+									filling={filling === current.page}
+									onFill={(image) => onFill(current.page, image)}
+									page={current}
+									place={place}
 								/>
 							</section>
 						</>
@@ -248,40 +271,39 @@ export function DocumentView({
 				}}
 				onCancel={() => setDropped(null)}
 			/>
+			{current === undefined ? null : (
+				<Dialog
+					actions={
+						<>
+							<Button onClick={() => setDeletingPage(false)} size="sm" variant="quiet">
+								keep it
+							</Button>
+							<Button
+								onClick={() => {
+									setDeletingPage(false)
+									onDeletePage(current.page)
+								}}
+								size="sm"
+								variant="accent"
+							>
+								delete page
+							</Button>
+						</>
+					}
+					onClose={() => setDeletingPage(false)}
+					open={deletingPage}
+					title={`Delete page ${place}?`}
+				>
+					<p className="text-13 text-muted">
+						This takes the page out of “{document.title}” and deletes its image
+						{current.scans.length === 0
+							? ''
+							: ` and ${current.scans.length === 1 ? 'its scan' : `its ${current.scans.length} scans`}`}
+						. The other pages stay, in the same order.
+					</p>
+				</Dialog>
+			)}
 		</>
-	)
-}
-
-/** Saves on Enter or on leaving the field, and Escape puts the saved name back.
- * Keyed on the saved title by its caller, so a save elsewhere resets the draft. */
-function TitleInput({
-	title,
-	onRename,
-}: {
-	title: string
-	onRename: (title: string) => void
-}) {
-	const [draft, setDraft] = useState(title)
-
-	const save = () => {
-		const next = draft.trim()
-		if (next === '' || next === title) setDraft(title)
-		else onRename(next)
-	}
-
-	return (
-		<span className="block" onBlur={save}>
-			<InlineInput
-				className="[field-sizing:content] max-w-[40vw]"
-				label="Document name"
-				onChange={setDraft}
-				onKeyDown={(event) => {
-					if (event.key === 'Enter') event.currentTarget.blur()
-					if (event.key === 'Escape') setDraft(title)
-				}}
-				value={draft}
-			/>
-		</span>
 	)
 }
 
@@ -322,6 +344,7 @@ function PageRail({
 	onReorder,
 	onToggle,
 	onAddFiles,
+	onDelete,
 	...marks
 }: PageMarks & {
 	pages: readonly DocumentPage[]
@@ -331,6 +354,7 @@ function PageRail({
 	onReorder: (keys: number[]) => void
 	onToggle: (key: number) => void
 	onAddFiles: (files: File[]) => void
+	onDelete: () => void
 }) {
 	const keys = pages.map((page) => page.page)
 	const sensors = useSensors(
@@ -376,7 +400,7 @@ function PageRail({
 					</ol>
 				</SortableContext>
 			</DndContext>
-			<div className="shrink-0 border-t border-rule p-2">
+			<div className="flex shrink-0 flex-col items-start gap-1 border-t border-rule p-2">
 				{adding === null ? (
 					<FilePick
 						accept={imageExtensions}
@@ -391,6 +415,13 @@ function PageRail({
 						Adding page {adding.done} of {adding.total}…
 					</p>
 				)}
+				<button
+					className="rounded px-1 py-0.5 text-12 text-muted hover:text-accent-ink"
+					onClick={onDelete}
+					type="button"
+				>
+					delete document
+				</button>
 			</div>
 		</nav>
 	)
@@ -526,7 +557,7 @@ function PageText({
 	failure,
 	onScan,
 	onChoose,
-	onDelete,
+	onDeletePage,
 }: {
 	page: DocumentPage
 	place: number
@@ -535,7 +566,7 @@ function PageText({
 	failure: string | null
 	onScan: () => void
 	onChoose: (scanId: string) => void
-	onDelete: () => void
+	onDeletePage: () => void
 }) {
 	const shown = shownScan(page)
 
@@ -544,12 +575,10 @@ function PageText({
 			<div className="flex shrink-0 flex-col gap-2 border-b border-rule px-4 py-2">
 				<div className="flex items-center gap-2">
 					<span className="text-13 font-medium text-ink">Page {place}</span>
-					<Button
-						className="ml-auto"
-						disabled={!page.hasImage || scanning}
-						onClick={onScan}
-						size="sm"
-					>
+					<Button className="ml-auto" onClick={onDeletePage} size="sm" variant="quiet">
+						delete page
+					</Button>
+					<Button disabled={!page.hasImage || scanning} onClick={onScan} size="sm">
 						{scanning
 							? 'scanning…'
 							: page.scans.length === 0
@@ -588,11 +617,6 @@ function PageText({
 						<ScanMeta scan={shown} />
 					</>
 				)}
-				<div className="mt-auto pt-6">
-					<Button onClick={onDelete} size="sm" variant="link">
-						delete this document
-					</Button>
-				</div>
 			</div>
 		</>
 	)

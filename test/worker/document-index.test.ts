@@ -335,3 +335,55 @@ describe('adding pages to a document', () => {
 		expect(response.status).toBe(404)
 	})
 })
+
+function deletePage(id: string, page: number): Promise<Response> {
+	return SELF.fetch(`${base}/${id}/pages/${page}`, { method: 'DELETE' })
+}
+
+describe('deleting a page', () => {
+	it('takes it out of the order and closes the gap', async () => {
+		const { id } = await created()
+
+		expect((await deletePage(id, 2)).status).toBe(204)
+
+		expect(await order(id)).toEqual([1, 3])
+		expect((await detail(id)).document.pageCount).toBe(2)
+	})
+
+	it('deletes its image and its scans', async () => {
+		const { id } = await created()
+		await uploadImage(id, 2)
+		await insertScan(id, 2, 'gone', 'page two')
+
+		await deletePage(id, 2)
+
+		expect(await env.DOCUMENTS.get(`documents/${id}/pages/2`)).toBeNull()
+		const scans = await env.DB.prepare(
+			'SELECT COUNT(*) AS n FROM document_scan WHERE document_id = ?',
+		)
+			.bind(id)
+			.first<{ n: number }>()
+		expect(scans?.n).toBe(0)
+	})
+
+	it('never hands a deleted key to a new page, since browsers cache images by key', async () => {
+		const { id } = await created()
+		await deletePage(id, 3)
+
+		expect(await addPages(id, 2, 1)).toEqual([4])
+	})
+
+	it('lets a document emptied of pages take new ones', async () => {
+		const { id } = await created('One page', 1)
+		await deletePage(id, 1)
+
+		expect(await addPages(id, null, 1)).toEqual([2])
+		expect(await order(id)).toEqual([2])
+	})
+
+	it('refuses a page the document does not have', async () => {
+		const { id } = await created()
+
+		expect((await deletePage(id, 9)).status).toBe(404)
+	})
+})

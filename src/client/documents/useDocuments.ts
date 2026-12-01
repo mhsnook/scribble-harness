@@ -4,25 +4,31 @@ import {
 	useMutation,
 	useQueryClient,
 } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 
-import type { DocumentDetail, DocumentPage, ScanEngine } from '../../shared/document'
+import type {
+	DocumentDetail,
+	DocumentEntry,
+	DocumentPage,
+	ScanEngine,
+} from '../../shared/document'
 import { failureText } from '../lib/failure'
 import {
 	chooseScan,
 	createDocument,
 	addPages,
 	deleteDocument,
+	deletePage,
 	renameDocument,
 	reorderPages,
 	fetchDocument,
 	fetchDocuments,
-	scanPage,
 	uploadPageImage,
 	uploadSource,
 } from './api'
 import { planUpload } from './pages'
 import { openPdf, renderImage, renderPage } from './render'
+import { addScans, type ScanState, stopScans, useScanState } from './scanQueue'
 
 /** The document library through TanStack Query — `docs/documents.md`. */
 
@@ -262,22 +268,52 @@ export function useDeleteDocument() {
 	})
 }
 
-export function useRenameDocument(id: string) {
+/** Renaming any document, from the list or from its own screen. */
+export function useRenameDocument() {
 	const client = useQueryClient()
 
 	const renamed = useMutation({
-		mutationFn: (title: string) => renameDocument(id, title),
+		mutationFn: ({ id, title }: { id: string; title: string }) =>
+			renameDocument(id, title),
 		onSuccess: (document) => {
-			client.setQueryData<DocumentDetail>(documentQuery(id).queryKey, (held) =>
+			client.setQueryData<DocumentDetail>(documentQuery(document.id).queryKey, (held) =>
 				held === undefined ? held : { ...held, document },
 			)
-			return client.invalidateQueries({ queryKey: documentsKey, exact: true })
+			client.setQueryData<DocumentEntry[]>(documentsKey, (held) =>
+				held?.map((one) => (one.id === document.id ? document : one)),
+			)
 		},
 	})
 
 	return {
-		rename: (title: string) => renamed.mutate(title),
+		rename: (id: string, title: string) => renamed.mutate({ id, title }),
 		failure: failureText("That name didn't save.", renamed.error),
+	}
+}
+
+/** Takes a page out of the cached order first, so it leaves the list at once,
+ * and reads the document back when the server refuses. */
+export function useDeletePage(id: string) {
+	const client = useQueryClient()
+	const detail = documentQuery(id).queryKey
+
+	const removed = useMutation({
+		mutationFn: (key: number) => deletePage(id, key),
+		onMutate: async (key) => {
+			await client.cancelQueries({ queryKey: detail })
+			client.setQueryData<DocumentDetail>(detail, (held) =>
+				held === undefined
+					? held
+					: { ...held, pages: held.pages.filter((page) => page.page !== key) },
+			)
+		},
+		onError: () => client.invalidateQueries({ queryKey: detail }),
+		onSettled: () => client.invalidateQueries({ queryKey: documentsKey, exact: true }),
+	})
+
+	return {
+		remove: (key: number) => removed.mutate(key),
+		failure: failureText("That page didn't delete.", removed.error),
 	}
 }
 
@@ -296,81 +332,24 @@ export function useChooseScan(id: string) {
 	}
 }
 
-export type ScanQueue = {
-	/** Pages waiting or being read, in the order they will run. */
-	queued: readonly number[]
-	running: ReadonlySet<number>
-	/** Why a page's last scan failed, by page. */
-	failures: ReadonlyMap<number, string>
+export type ScanQueue = ScanState & {
 	add: (pages: readonly number[], engine: ScanEngine) => void
 	stop: () => void
 }
 
-/** Scans in flight at once. Each is one model call of a few seconds. */
-const scanLanes = 2
-
-/**
- * Scans pages one request each, from this tab. Closing the tab stops the batch
- * after the scans in flight, and every finished page is already stored.
- */
+/** One document's scans, read from the tab-wide queue in `scanQueue.ts`, so a
+ * batch outlives this screen. */
 export function useScanQueue(id: string): ScanQueue {
 	const client = useQueryClient()
-	const waiting = useRef<{ page: number; engine: ScanEngine }[]>([])
-	const lanes = useRef(0)
-	const [queued, setQueued] = useState<readonly number[]>([])
-	const [running, setRunning] = useState<ReadonlySet<number>>(new Set())
-	const [failures, setFailures] = useState<ReadonlyMap<number, string>>(new Map())
-
-	const publish = () => setQueued(waiting.current.map((job) => job.page))
-
-	const lane = async () => {
-		lanes.current += 1
-		try {
-			for (let job = waiting.current.shift(); job; job = waiting.current.shift()) {
-				const { page, engine } = job
-				publish()
-				setRunning((held) => new Set(held).add(page))
-				try {
-					keepPage(client, id, await scanPage(id, page, engine))
-					setFailures((held) => {
-						const next = new Map(held)
-						next.delete(page)
-						return next
-					})
-				} catch (thrown) {
-					const reason = failureText("That page didn't scan.", thrown) ?? ''
-					setFailures((held) => new Map(held).set(page, reason))
-				} finally {
-					setRunning((held) => {
-						const next = new Set(held)
-						next.delete(page)
-						return next
-					})
-				}
-			}
-		} finally {
-			lanes.current -= 1
-			if (lanes.current === 0) {
-				void client.invalidateQueries({ queryKey: documentsKey, exact: true })
-			}
-		}
-	}
 
 	return {
-		queued,
-		running,
-		failures,
-		add: (pages, engine) => {
-			const held = new Set(waiting.current.map((job) => job.page))
-			for (const page of pages) {
-				if (!held.has(page)) waiting.current.push({ page, engine })
-			}
-			publish()
-			while (lanes.current < scanLanes && waiting.current.length > 0) void lane()
-		},
-		stop: () => {
-			waiting.current = []
-			publish()
-		},
+		...useScanState(id),
+		add: (pages, engine) =>
+			addScans(id, pages, engine, {
+				onPage: (page) => keepPage(client, id, page),
+				onDone: () =>
+					void client.invalidateQueries({ queryKey: documentsKey, exact: true }),
+			}),
+		stop: () => stopScans(id),
 	}
 }

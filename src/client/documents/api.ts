@@ -63,6 +63,11 @@ export async function uploadPageImage(
 	await send(pageImageUrl(id, key), { method: 'PUT', body: image })
 }
 
+/** Takes the page out of the document and deletes its image and scans. */
+export async function deletePage(id: string, key: number): Promise<void> {
+	await send(`${documentUrl(id)}/pages/${key}`, { method: 'DELETE' })
+}
+
 export async function reorderPages(id: string, keys: readonly number[]): Promise<void> {
 	await send(`${documentUrl(id)}/order`, { method: 'PUT', json: { pages: keys } })
 }

@@ -1,5 +1,7 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 
+import { isHeic } from './pages'
+
 /**
  * Turns a PDF, or a stack of images, into one JPEG per page in the browser,
  * because a Worker has no canvas to draw a page on. pdf.js loads on first use,
@@ -46,10 +48,11 @@ export async function renderPage(pdf: PDFDocumentProxy, page: number): Promise<B
 /**
  * Redraws an image as a page JPEG, so every page reaches a model in one format
  * and under the size cap whatever the writer picked — a 5K PNG screenshot, a
- * WebP. Only shrinks, because enlarging a small image adds no legible detail.
+ * WebP, an iPhone HEIC. Only shrinks, because enlarging a small image adds no
+ * legible detail.
  */
-export async function renderImage(file: Blob): Promise<Blob> {
-	const bitmap = await createImageBitmap(file)
+export async function renderImage(file: File): Promise<Blob> {
+	const bitmap = isHeic(file) ? await decodeHeic(file) : await createImageBitmap(file)
 	const scale = Math.min(1, longSide / Math.max(bitmap.width, bitmap.height))
 
 	const canvas = document.createElement('canvas')
@@ -70,6 +73,12 @@ export async function renderImage(file: Blob): Promise<Blob> {
 		canvas.width = 0
 		canvas.height = 0
 	}
+}
+
+/** heic-to loads on first use, because it carries libheif and weighs ≈3 MB. */
+async function decodeHeic(file: Blob): Promise<ImageBitmap> {
+	const { heicTo } = await import('heic-to')
+	return heicTo({ blob: file, type: 'bitmap' })
 }
 
 function toJpeg(canvas: HTMLCanvasElement): Promise<Blob> {

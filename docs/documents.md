@@ -42,16 +42,18 @@ answer with no body.
 
 ## Adding a document
 
-The writer picks one PDF, or any number of images. `planUpload` in
-`src/client/documents/pages.ts` decides which, and refuses a mix of the two or more than one
-PDF.
+The writer picks one PDF, or any number of images in JPEG, GIF, PNG, WebP, AVIF, BMP, HEIC
+or HEIF. `planUpload` in `src/client/documents/pages.ts` decides which, and refuses a mix of
+the two, more than one PDF, or any other format. It reads a file's extension as well as its
+MIME type, because some apps and drag sources hand over a file with an empty type.
 
 - **A PDF** keeps its filename as the title. `src/client/documents/render.ts` loads pdf.js on
   first use and draws each page as a JPEG with a long side of 2,000px.
 - **Images** become pages in filename order, comparing numbers as numbers, so "page 2" comes
   before "page 10" and timestamped screenshots keep the order they were taken in. Each image
   is redrawn as a JPEG with a long side of at most 2,000px, so every page reaches a model in
-  one format. A stack whose names share nothing is called "6 images, 1 dec", and the writer
+  one format. A HEIC or HEIF photo is decoded by `heic-to`, which loads on first use like
+  pdf.js, because Chrome and Firefox cannot draw those formats. A stack whose names share nothing is called "6 images, 1 dec", and the writer
   renames a document with the pencil beside its name, on its screen or in the list.
 
 `useUpload` in `src/client/documents/useDocuments.ts` then:

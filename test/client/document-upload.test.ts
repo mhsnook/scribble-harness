@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
 	imagesTitle,
+	isHeic,
 	pageMarker,
 	planUpload,
 	scannedSubtitle,
@@ -40,8 +41,39 @@ describe('what a set of picked files becomes', () => {
 		expect(planUpload([pdf, pdf]).kind).toBe('refused')
 	})
 
-	it('refuses a file that is neither', () => {
-		expect(planUpload([file('notes.txt', 'text/plain')]).kind).toBe('refused')
+	it('refuses a file that is neither, and lists the formats it takes', () => {
+		expect(planUpload([file('notes.txt', 'text/plain')])).toEqual({
+			kind: 'refused',
+			reason:
+				'Only PDFs and images can be added (pdf, jpg, jpeg, gif, png, webp, avif, bmp, heic, heif).',
+		})
+	})
+
+	it('reads the extension when a file arrives with no type', () => {
+		expect(planUpload([file('Harbour records.PDF', '')]).kind).toBe('pdf')
+		expect(planUpload([file('shot.png', ''), file('photo.HEIC', '')]).kind).toBe('images')
+	})
+
+	it('takes HEIC and HEIF photos as images', () => {
+		const plan = planUpload([
+			file('IMG_0001.heic', 'image/heic'),
+			file('IMG_0002.heif', 'image/heif'),
+		])
+
+		expect(plan.kind).toBe('images')
+	})
+
+	it('refuses an image format it cannot draw', () => {
+		expect(planUpload([file('scan.tiff', 'image/tiff')]).kind).toBe('refused')
+	})
+})
+
+describe('telling a HEIC photo apart', () => {
+	it('knows one by its type or its extension', () => {
+		expect(isHeic(file('a.heic', 'image/heic'))).toBe(true)
+		expect(isHeic(file('a.HEIF', ''))).toBe(true)
+		expect(isHeic(file('photo', 'image/heic-sequence'))).toBe(true)
+		expect(isHeic(file('a.png', 'image/png'))).toBe(false)
 	})
 })
 

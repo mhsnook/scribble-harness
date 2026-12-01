@@ -112,9 +112,9 @@ The Worker is deployed as `scribble` and serves `scribble.msnook.xyz`, which
 needs that `routes` entry changed to a hostname on a zone that account holds, or removed so
 the Worker answers on `workers.dev` alone.
 
-Declaring that route takes the `workers.dev` route away, so `wrangler.jsonc` turns
-`preview_urls` back on by hand — `wrangler versions upload` then puts a version on a URL of
-its own without making it production.
+Preview versions are served on subdomains of `scribble.msnook.xyz` (`previews_enabled` on
+that route), not on `workers.dev`, which `preview_urls: false` keeps closed. The Access app
+must list `*.scribble.msnook.xyz` as well as the apex, or the previews are public.
 
 The Worker needs the Workers Paid plan for the model, and Cloudflare Access gates it at the
 edge. Nothing in the app reads the `Cf-Access-Jwt-Assertion` header — localhost has no

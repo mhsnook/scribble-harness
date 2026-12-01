@@ -1,6 +1,3 @@
-// Nothing here parses a token, and nothing may require the
-// Cf-Access-Jwt-Assertion header — docs/architecture.md §4.8.
-
 import { routeAgentRequest } from 'agents'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'

@@ -5,15 +5,19 @@
   "compatibility_date": "2026-08-06",
   // The Agents SDK needs the Node.js compatibility layer.
   "compatibility_flags": ["nodejs_compat"],
+  // Preview versions are served on *.scribble.msnook.xyz, so they sit behind the
+  // same Access app as production as long as that app lists the wildcard.
   "routes": [
     {
       "pattern": "scribble.msnook.xyz",
       "custom_domain": true,
+      "previews_enabled": true,
     },
   ],
-  // Deleting this takes the preview URLs with it: a route turns workers_dev off,
-  // and preview_urls follows workers_dev.
-  "preview_urls": true,
+  // Kept false explicitly, because `wrangler deploy` writes this value to the
+  // Worker on every deploy, and true would reopen the workers.dev previews that
+  // no Access app gates.
+  "preview_urls": false,
   // Static assets with single-page-application fallback, so a deep link like
   // /a/:id returns index.html. Worker paths need run_worker_first, or the
   // fallback swallows them before the Worker runs.

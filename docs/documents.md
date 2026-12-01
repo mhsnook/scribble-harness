@@ -159,16 +159,15 @@ in the title bar switch between the two readers and keep the page the writer is 
 both hold it in `?page=`. A page with no text says why in its place: it has no image, it is
 not scanned yet, it is waiting or being scanned, or its scan failed.
 
-Ctrl+F, or ⌘F on a Mac, opens a search over the whole text. The search ignores case, and a
-space in the query matches any run of whitespace, so a phrase matches across a line break in
-the scan. Enter and Shift+Enter step through the matches, and **open page N** opens the
-current match's page in the page-by-page reader, as a page marker does. The search logic is
-in `src/client/documents/reading.ts`.
+The browser's own find searches the whole text, because every page is drawn, including the
+pages scrolled out of view. A list that draws only the pages on screen would hide the rest
+from it. To open the page a match is on, click the marker above it.
 
 ## Not built yet
 
 - Scanning a page in parts (halves or columns), joined afterwards, for pages a model reads
   poorly whole.
 - A text-model cleanup pass over a scan, kept as one more scan of the page.
-- Search across every document's scanned text. The reading view searches one document.
+- Search across every document's scanned text. Within one document, the browser's own find
+  searches the reading view.
 - A text-model pass that joins sentences across pages and marks chapter breaks.

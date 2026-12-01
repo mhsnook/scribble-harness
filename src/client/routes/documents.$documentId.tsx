@@ -1,13 +1,12 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
-import { z } from 'zod'
 
 import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
 import { Screen } from '../components/Frame'
-import { Loading } from '../components/Loading'
 import { DocumentView } from '../documents/DocumentView'
+import { documentSearchSchema, OpeningDocument } from '../documents/routing'
 import { useDocumentRoom } from '../documents/sync'
 import {
 	documentEntryQuery,
@@ -28,16 +27,10 @@ import { failureText } from '../lib/failure'
  * link opens the same page. */
 export const Route = createFileRoute('/documents/$documentId')({
 	component: DocumentRoute,
-	validateSearch: z.object({
-		page: z.coerce.number().int().positive().catch(1).default(1),
-	}),
+	validateSearch: documentSearchSchema,
 	loader: ({ context, params }) =>
 		context.queryClient.ensureQueryData(documentEntryQuery(params.documentId)),
-	pendingComponent: () => (
-		<Screen>
-			<Loading>Opening the document…</Loading>
-		</Screen>
-	),
+	pendingComponent: OpeningDocument,
 })
 
 function DocumentRoute() {
@@ -72,11 +65,7 @@ function DocumentScreen({ documentId }: { documentId: string }) {
 	const place = Math.min(page, Math.max(1, pages.length))
 
 	if (!room.ready) {
-		return (
-			<Screen>
-				<Loading>Opening the document…</Loading>
-			</Screen>
-		)
+		return <OpeningDocument />
 	}
 
 	return (

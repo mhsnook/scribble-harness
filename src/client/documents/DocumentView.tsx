@@ -43,7 +43,7 @@ import { cx } from '../lib/cx'
 import { dateAndTime } from '../lib/when'
 import { AddPagesDialog } from './AddPagesDialog'
 import { pageImageUrl } from './api'
-import { imageExtensions, pageMarker, planUpload } from './pages'
+import { imageExtensions, pageMarker, planUpload, scannedSubtitle } from './pages'
 import { RenameButton, RenameField } from './RenameField'
 import type { ScanState } from './sync'
 import type { PageAdding } from './useDocuments'
@@ -136,7 +136,6 @@ export function DocumentView({
 		if (current !== undefined) onPlace(order.indexOf(current.page) + 1)
 	}
 
-	const scannedCount = pages.filter((one) => one.scans.length > 0).length
 	const unscanned = pages
 		.filter(
 			(one) =>
@@ -197,7 +196,7 @@ export function DocumentView({
 						</span>
 					)
 				}
-				subtitle={`${scannedCount} of ${pages.length} pages scanned`}
+				subtitle={scannedSubtitle(pages)}
 				actions={
 					<>
 						<ViewToggle documentId={document.id} place={place} view="pages" />

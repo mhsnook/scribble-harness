@@ -73,8 +73,6 @@ export interface TextFieldProps {
 	/** More than one row renders a textarea, because that is what an intent note
 	 * wants. */
 	rows?: number
-	/** The one-row input, for a caller that focuses it. */
-	ref?: Ref<HTMLInputElement>
 	className?: string
 }
 
@@ -89,7 +87,6 @@ export function TextField({
 	suffix,
 	size = 'md',
 	rows = 1,
-	ref,
 	className,
 }: TextFieldProps) {
 	const handle = (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -123,7 +120,6 @@ export function TextField({
 						onChange={handle}
 						onKeyDown={onKeyDown}
 						placeholder={placeholder}
-						ref={ref}
 						type="text"
 						value={value}
 					/>

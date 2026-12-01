@@ -1,10 +1,9 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { z } from 'zod'
 
 import { Screen } from '../components/Frame'
-import { Loading } from '../components/Loading'
 import { ReadingView } from '../documents/ReadingView'
+import { documentSearchSchema, OpeningDocument } from '../documents/routing'
 import { useDocumentRoom } from '../documents/sync'
 import { documentEntryQuery } from '../documents/useDocuments'
 
@@ -15,16 +14,10 @@ import { documentEntryQuery } from '../documents/useDocuments'
  * writer's place. */
 export const Route = createFileRoute('/documents/$documentId_/read')({
 	component: ReadingRoute,
-	validateSearch: z.object({
-		page: z.coerce.number().int().positive().catch(1).default(1),
-	}),
+	validateSearch: documentSearchSchema,
 	loader: ({ context, params }) =>
 		context.queryClient.ensureQueryData(documentEntryQuery(params.documentId)),
-	pendingComponent: () => (
-		<Screen>
-			<Loading>Opening the document…</Loading>
-		</Screen>
-	),
+	pendingComponent: OpeningDocument,
 })
 
 function ReadingRoute() {
@@ -42,18 +35,16 @@ function ReadingScreen({ documentId }: { documentId: string }) {
 	const room = useDocumentRoom(documentId)
 
 	if (!room.ready) {
-		return (
-			<Screen>
-				<Loading>Opening the document…</Loading>
-			</Screen>
-		)
+		return <OpeningDocument />
 	}
 
 	return (
 		<Screen>
 			<ReadingView
 				document={document}
-				onPlace={(place) => void navigate({ search: { page: place }, replace: true })}
+				onPlace={(place) =>
+					void navigate({ search: { page: place }, replace: true, resetScroll: false })
+				}
 				pages={room.pages}
 				place={Math.min(page, Math.max(1, room.pages.length))}
 				scans={room}

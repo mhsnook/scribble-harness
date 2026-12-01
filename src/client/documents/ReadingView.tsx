@@ -1,13 +1,14 @@
 import { Link } from '@tanstack/react-router'
-import { useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 
 import { type DocumentEntry, type DocumentPage, shownScan } from '../../shared/document'
 import { EmptySlot } from '../components/Field'
 import { FrameBody } from '../components/Frame'
 import { Notice } from '../components/Notice'
 import { BackLink, TitleBar } from '../components/TitleBar'
-import { EmptyScan, PageState, type PageStateName, pageState } from './DocumentView'
 import { pageMarker, scannedSubtitle } from './pages'
+import { PageState, type PageStateName, pageState } from './PageState'
+import { ScanText } from './ScanText'
 import type { ScanState } from './sync'
 import { ViewToggle } from './ViewToggle'
 
@@ -23,9 +24,10 @@ export interface ReadingViewProps {
 	/** In reading order. */
 	pages: readonly DocumentPage[]
 	scans: ScanState
-	/** The place of the page to open at, and the page in view after that. */
+	/** The place of the page to open at. */
 	place: number
-	/** Called with the place of the page in view as the writer scrolls. */
+	/** Called with the place of the page in view once the writer stops
+	 * scrolling. */
 	onPlace: (place: number) => void
 }
 
@@ -37,52 +39,48 @@ export function ReadingView({
 	onPlace,
 }: ReadingViewProps) {
 	const scroller = useRef<HTMLDivElement>(null)
-	const opened = useRef(false)
+	const [openAt] = useState(place)
+	const [inView, setInView] = useState(place)
 
-	// Scrolls to `place` once, on the first render, because every later change
-	// to `place` comes from the writer scrolling.
 	useLayoutEffect(() => {
-		if (opened.current) return
-		opened.current = true
-		if (place > 1) {
+		if (openAt > 1) {
 			scroller.current
-				?.querySelector(`[data-place="${place}"]`)
+				?.querySelector(`[data-place="${openAt}"]`)
 				?.scrollIntoView({ block: 'start' })
 		}
-	}, [place])
+	}, [openAt])
 
-	const reportPlace = useEffectEvent((inView: number) => {
-		if (inView !== place) onPlace(inView)
-	})
-
+	// The page in view is the one whose section covers the top 1% of the scroll
+	// box. Sections touch, with no gap between them, so the line always falls in
+	// one once the first page has reached it. Observes again when the pages
+	// change, so a page the room adds is observed too.
 	useEffect(() => {
 		const box = scroller.current
 		if (box === null) return
-		let frame = 0
+		const observer = new IntersectionObserver(
+			(entries) => {
+				for (const entry of entries) {
+					if (entry.isIntersecting && entry.target instanceof HTMLElement) {
+						setInView(Number(entry.target.dataset.place))
+					}
+				}
+			},
+			{ root: box, rootMargin: '0px 0px -99% 0px' },
+		)
+		for (const section of box.querySelectorAll('[data-place]')) observer.observe(section)
+		return () => observer.disconnect()
+	}, [pages])
 
-		// The page in view is the last one whose marker has reached the top of the
-		// scroll box. The markers come in reading order, so the loop stops at the
-		// first one below that line.
-		const settle = () => {
-			frame = 0
-			const line = box.getBoundingClientRect().top + 8
-			let inView = 1
-			for (const marker of box.querySelectorAll<HTMLElement>('[data-place]')) {
-				if (marker.getBoundingClientRect().top > line) break
-				inView = Number(marker.dataset.place)
-			}
-			reportPlace(inView)
-		}
-		const scrolled = () => {
-			if (frame === 0) frame = requestAnimationFrame(settle)
-		}
+	const writePlace = useEffectEvent(() => {
+		if (inView !== place) onPlace(inView)
+	})
 
-		box.addEventListener('scroll', scrolled, { passive: true })
-		return () => {
-			box.removeEventListener('scroll', scrolled)
-			cancelAnimationFrame(frame)
-		}
-	}, [])
+	// Writes the page to the URL once scrolling settles rather than on every page
+	// crossed, because each write re-renders every marker's `Link`.
+	useEffect(() => {
+		const settled = setTimeout(writePlace, 150)
+		return () => clearTimeout(settled)
+	}, [inView])
 
 	return (
 		<>
@@ -90,13 +88,16 @@ export function ReadingView({
 				back={<BackLink to="/documents">Documents</BackLink>}
 				title={document.title}
 				subtitle={scannedSubtitle(pages)}
-				actions={<ViewToggle documentId={document.id} place={place} view="text" />}
+				actions={<ViewToggle />}
 			/>
 			<FrameBody>
-				<div className="min-h-0 flex-1 overflow-y-auto bg-surface" ref={scroller}>
-					{/* The bottom padding is close to a screen tall, so that the last
-					    page's marker can reach the top and count as the page in view. */}
-					<article className="mx-auto flex max-w-[44rem] flex-col gap-8 px-6 pt-8 pb-[calc(100dvh-10rem)]">
+				{/* A size container, so a page section can be sized against the scroll
+				    box in `cqh`. */}
+				<div
+					className="[container-type:size] min-h-0 flex-1 overflow-y-auto bg-surface"
+					ref={scroller}
+				>
+					<article className="mx-auto flex max-w-[44rem] flex-col px-6 pt-8">
 						{pages.map((page, index) => (
 							<ReadingPage
 								documentId={document.id}
@@ -145,14 +146,17 @@ function ReadingPage({
 }) {
 	const shown = shownScan(page)
 	const again = shown === undefined ? undefined : againStates[state]
-	const empty = shown === undefined ? emptyStates[state] : undefined
+	const empty = emptyStates[state]
 
 	return (
-		<section aria-label={`Page ${place}`} className="flex flex-col gap-3">
-			<header
-				className="flex items-center gap-2 border-b border-rule pb-1"
-				data-place={place}
-			>
+		<section
+			aria-label={`Page ${place}`}
+			// The last page is at least one scroll box tall, so it can reach the top
+			// and be the page in view however short its text is.
+			className="flex flex-col gap-3 pb-8 last:min-h-[100cqh]"
+			data-place={place}
+		>
+			<header className="flex items-center gap-2 border-b border-rule pb-1">
 				<Link
 					className="label-meta truncate text-muted underline decoration-transparent underline-offset-[3px] hover:text-ink hover:decoration-edge"
 					params={{ documentId }}
@@ -166,15 +170,10 @@ function ReadingPage({
 				{again === undefined ? null : <span className="label-meta">{again}</span>}
 			</header>
 			{failure === null ? null : <Notice>{failure}</Notice>}
-			{empty === undefined ? null : (
+			{shown !== undefined ? (
+				<ScanText scan={shown} />
+			) : empty === undefined ? null : (
 				<EmptySlot className="min-h-[4rem]">{empty}</EmptySlot>
-			)}
-			{shown === undefined ? null : shown.text === '' ? (
-				<EmptyScan scan={shown} />
-			) : (
-				<p className="font-serif text-15 leading-relaxed whitespace-pre-wrap text-ink">
-					{shown.text}
-				</p>
 			)}
 		</section>
 	)

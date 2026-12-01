@@ -153,11 +153,16 @@ A writer-edited or model-cleaned version of a page would be one more `scan` row 
 ## Reading the whole text
 
 `/documents/:id/read` shows every page's shown scan in reading order, one scrollable page,
-each page after its marker ("3. diagrams", or "p. 3"). It reads the same room through
-`useDocumentRoom`, so it has no server route of its own. **page by page** and **full text**
-in the title bar switch between the two readers and keep the page the writer is on, because
-both hold it in `?page=`. A page with no text says why in its place: it has no image, it is
-not scanned yet, it is waiting or being scanned, or its scan failed.
+each page after its marker ("3. diagrams", or "p. 3"). A page with no text says why in its
+place: it has no image, it is not scanned yet, it is waiting or being scanned, or its scan
+failed.
+
+The two readers are children of the `/documents/$documentId` route, which reads the index row
+and opens the room once for both and hands them down through `useOpenDocument`
+(`src/client/documents/open.ts`). The full text has no server route of its own. **page by
+page** and **full text** in the title bar switch between the readers and keep the page the
+writer is on, because both hold it in the parent's `?page=`. The full text writes the page in
+view to `?page=` once scrolling settles.
 
 The browser's own find searches the whole text, because every page is drawn, including the
 pages scrolled out of view. A list that draws only the pages on screen would hide the rest

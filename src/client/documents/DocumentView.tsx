@@ -44,7 +44,9 @@ import { dateAndTime } from '../lib/when'
 import { AddPagesDialog } from './AddPagesDialog'
 import { pageImageUrl } from './api'
 import { imageExtensions, pageMarker, planUpload, scannedSubtitle } from './pages'
+import { PageState, type PageStateName, pageState } from './PageState'
 import { RenameButton, RenameField } from './RenameField'
+import { ScanText } from './ScanText'
 import type { ScanState } from './sync'
 import type { PageAdding } from './useDocuments'
 import { ViewToggle } from './ViewToggle'
@@ -199,7 +201,7 @@ export function DocumentView({
 				subtitle={scannedSubtitle(pages)}
 				actions={
 					<>
-						<ViewToggle documentId={document.id} place={place} view="pages" />
+						<ViewToggle />
 						{busy === 0 ? null : (
 							<>
 								<span className="text-12 text-muted">
@@ -331,27 +333,6 @@ export function DocumentView({
 }
 
 type PageMarks = ScanState & { selected: ReadonlySet<number> }
-
-/** How a page's dot reads in the page list and the reading view, one entry
- * per state. */
-const pageStates = {
-	failed: { label: 'failed', dot: 'bg-accent-edge' },
-	scanning: { label: 'scanning', dot: 'animate-pulse bg-faint' },
-	waiting: { label: 'waiting', dot: 'animate-pulse bg-faint' },
-	scanned: { label: 'scanned', dot: 'bg-green' },
-	unscanned: { label: 'not scanned', dot: 'border border-edge' },
-	missing: { label: 'no image', dot: 'border border-dashed border-faint' },
-} as const
-
-export type PageStateName = keyof typeof pageStates
-
-export function pageState(page: DocumentPage, marks: ScanState): PageStateName {
-	if (marks.failures.has(page.page)) return 'failed'
-	if (marks.running.has(page.page)) return 'scanning'
-	if (marks.queued.has(page.page)) return 'waiting'
-	if (page.scans.length > 0) return 'scanned'
-	return page.hasImage ? 'unscanned' : 'missing'
-}
 
 /** The page list. Rows reorder by dragging their grip, or by focusing the grip
  * and using Space and the arrow keys. */
@@ -521,14 +502,6 @@ function PageRow({
 	)
 }
 
-export function PageState({ state }: { state: PageStateName }) {
-	const { label, dot } = pageStates[state]
-
-	return (
-		<span aria-label={label} className={cx('size-2 rounded-full', dot)} title={label} />
-	)
-}
-
 function PageImage({
 	documentId,
 	page,
@@ -661,31 +634,12 @@ function PageText({
 					</EmptySlot>
 				) : (
 					<>
-						{shown.text === '' ? (
-							<EmptyScan scan={shown} />
-						) : (
-							<p className="font-serif text-15 leading-relaxed whitespace-pre-wrap text-ink">
-								{shown.text}
-							</p>
-						)}
+						<ScanText scan={shown} />
 						<ScanMeta scan={shown} />
 					</>
 				)}
 			</div>
 		</>
-	)
-}
-
-/** Says why a scan came back with no text, from what the model reported. */
-export function EmptyScan({ scan }: { scan: DocumentScan }) {
-	const outOfRoom = scan.finishReason === 'length'
-
-	return (
-		<Notice>
-			{outOfRoom
-				? `${ENGINES[scan.engine].label} ran out of room before it wrote any text, after ${(scan.outputTokens ?? 0).toLocaleString('en-GB')} tokens. Scan again, or try another model.`
-				: `${ENGINES[scan.engine].label} found no text on this page. If the page has text, a sharper or larger image may help, or another model may read it.`}
-		</Notice>
 	)
 }
 

@@ -1,0 +1,111 @@
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { useState } from 'react'
+
+import { Button } from '../components/Button'
+import { Dialog } from '../components/Dialog'
+import { DocumentView } from '../documents/DocumentView'
+import { useOpenDocument } from '../documents/open'
+import {
+	useAddPages,
+	useDeleteDocument,
+	useDeletePage,
+	useEditPage,
+	useFillPage,
+	useMovePage,
+	useRenameDocument,
+	useScanRequests,
+} from '../documents/useDocuments'
+import { failureText } from '../lib/failure'
+
+/** The document a page at a time: the page image beside its text. */
+export const Route = createFileRoute('/documents/$documentId/')({
+	component: DocumentScreen,
+})
+
+function DocumentScreen() {
+	const { document, room, place } = useOpenDocument()
+	const documentId = document.id
+	const navigate = useNavigate({ from: Route.fullPath })
+	const scanner = useScanRequests(documentId)
+	const pageEditor = useEditPage(documentId)
+	const renamer = useRenameDocument()
+	const pageDeleter = useDeletePage(documentId)
+	const mover = useMovePage(documentId)
+	const adding = useAddPages(documentId)
+	const filler = useFillPage(documentId)
+	const deleted = useDeleteDocument()
+	const [confirming, setConfirming] = useState(false)
+
+	// Shows a dropped page in its new place while the move is out, and the room's
+	// order once it lands.
+	const pages =
+		mover.pending === null
+			? room.pages
+			: mover.pending.flatMap((key) => room.pages.find((one) => one.page === key) ?? [])
+
+	return (
+		<>
+			<DocumentView
+				adding={adding}
+				document={document}
+				failure={
+					scanner.failure ??
+					pageEditor.failure ??
+					renamer.failure ??
+					mover.failure ??
+					filler.failure ??
+					pageDeleter.failure
+				}
+				onChoose={pageEditor.choose}
+				onName={pageEditor.name}
+				onDelete={() => setConfirming(true)}
+				onDeletePage={pageDeleter.remove}
+				onRename={(title) => renamer.rename(documentId, title)}
+				onPlace={(next) =>
+					void navigate({
+						search: (held) => {
+							const wanted = typeof next === 'function' ? next(held.page ?? 1) : next
+							return { page: Math.min(Math.max(1, wanted), pages.length) }
+						},
+						replace: true,
+					})
+				}
+				filling={filler.filling}
+				onFill={filler.fill}
+				onMove={mover.move}
+				pages={pages}
+				place={place}
+				scans={{ ...room, add: scanner.add, stop: scanner.stop }}
+			/>
+			<Dialog
+				actions={
+					<>
+						<Button onClick={() => setConfirming(false)} size="sm" variant="quiet">
+							keep it
+						</Button>
+						<Button
+							disabled={deleted.isPending}
+							onClick={() =>
+								deleted.mutate(documentId, {
+									onSuccess: () => void navigate({ to: '/documents' }),
+								})
+							}
+							size="sm"
+							variant="accent"
+						>
+							delete document
+						</Button>
+					</>
+				}
+				onClose={() => setConfirming(false)}
+				open={confirming}
+				subtitle={failureText("That document didn't delete.", deleted.error)}
+				title={`Delete ${document.title}?`}
+			>
+				<p className="text-13 text-muted">
+					This deletes the PDF, every page image, and every scan. It can't be undone.
+				</p>
+			</Dialog>
+		</>
+	)
+}

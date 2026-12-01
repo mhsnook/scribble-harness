@@ -42,7 +42,7 @@ import { BackLink, TitleBar } from '../components/TitleBar'
 import { cx } from '../lib/cx'
 import { dateAndTime } from '../lib/when'
 import { AddPagesDialog } from './AddPagesDialog'
-import { pageImageUrl } from './api'
+import { PagePicture } from './PagePicture'
 import { imageExtensions, pageMarker, planUpload, scannedSubtitle } from './pages'
 import { PageState, type PageStateName, pageState } from './PageState'
 import { RenameButton, RenameField } from './RenameField'
@@ -536,10 +536,11 @@ function PageImage({
 
 	return (
 		<div className="min-h-0 flex-1 overflow-auto p-3">
-			<img
-				alt={`Page ${place} as scanned`}
-				className="mx-auto w-full max-w-[44rem] border border-rule bg-surface shadow-frame"
-				src={pageImageUrl(documentId, page.page)}
+			<PagePicture
+				className="w-full max-w-[44rem]"
+				documentId={documentId}
+				pageKey={page.page}
+				place={place}
 			/>
 		</div>
 	)

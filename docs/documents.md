@@ -157,6 +157,11 @@ each page after its marker ("3. diagrams", or "p. 3"). A page with no text says 
 place: it has no image, it is not scanned yet, it is waiting or being scanned, or its scan
 failed.
 
+The page index on the left marks the page in view, and picking a page scrolls the text to
+it. The panel on the right shows the image of the page in view; **page image** in the title
+bar shows or hides it, and the browser remembers the choice. Clicking the panel's image, or
+the image button on a page's marker, opens the image large in a dialog.
+
 The two readers are children of the `/documents/$documentId` route, which reads the index row
 and opens the room once for both and hands them down through `useOpenDocument`
 (`src/client/documents/open.ts`). The full text has no server route of its own. **page by

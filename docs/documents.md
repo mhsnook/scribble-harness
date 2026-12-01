@@ -1,28 +1,44 @@
 # The document library
 
 The writer uploads a scanned PDF, or a stack of page images such as screenshots, and the app
-reads the text off each page with a vision model. The library lives at `/documents`, separate from the article index, and nothing in it
-names an Article. Documents may become sources for an Article later. That relationship is not
-built.
+reads the text off each page with a vision model. The library lives at `/documents`, separate
+from the article index, and nothing in it names an Article. Documents may become sources for
+an Article later. That relationship is not built.
 
 ## Where things live
 
+- **D1, the `document` table:** one index row per document, which the library list reads:
+  its title, timestamps, and its page, scanned and scanning counts. The document's room is
+  the only writer of the counts, the way an Article Agent copies its title to the article
+  index.
+- **A Document Room per document** (`src/server/documents/room.ts`): a Durable Object that
+  holds the document's pages, scans and scan jobs, and serves them as the `page`, `scan` and
+  `scan_job` party-db collections (`src/shared/document-sync.ts`, `docs/sync.md`). The
+  room's id is the document's id.
 - **R2, bucket `scribble-documents`, binding `DOCUMENTS`:** one image per page at
   `documents/{id}/pages/{key}`, and the source PDF at `documents/{id}/source.pdf` when
   there is one. Nothing reads the PDF back yet; it is kept for a later viewer or export.
-- **D1, `migrations/0002` to `0004`:**
-  - `document` holds one row per document: its title and timestamps. Its page count and
-    scanned count are read from the rows below, not stored.
-  - `document_page` holds one row per page from the moment the page is opened. Each row has
-    the page's key, its `position` in reading order, whether its image is stored yet, and
-    the id of the scan the reader shows.
-  - `document_scan` holds every scan of every page. A new scan never replaces an old one.
 
 Create the bucket once before the first deploy:
 
 ```bash
 pnpm exec wrangler r2 bucket create scribble-documents
 ```
+
+`migrations/0006_document_rooms.sql` moved pages and scans out of D1 into rooms and cleared
+the documents that existed before rooms, rather than copying them, because the writer chose to
+add them again.
+
+## Reading and writing a room
+
+The document screen reads the room live over its party-db socket, through `useDocumentRoom`
+in `src/client/documents/sync.ts`. Every open tab sees the same pages, scans and progress, and
+a reload picks up where the room is.
+
+The room takes no client collection writes, because every change has a side effect in R2 or
+D1. A change goes through a Worker route in `src/server/documents/routes.ts`, which calls the
+room by RPC; the room commits the change, and the sync carries it to every tab. Those routes
+answer with no body.
 
 ## Adding a document
 
@@ -35,68 +51,83 @@ PDF.
 - **Images** become pages in filename order, comparing numbers as numbers, so "page 2" comes
   before "page 10" and timestamped screenshots keep the order they were taken in. Each image
   is redrawn as a JPEG with a long side of at most 2,000px, so every page reaches a model in
-  one format. The title is the name the images share, minus their numbering, and the writer
-  can rename the document from its screen. No source PDF is stored.
+  one format. A stack whose names share nothing is called "6 images, 1 dec", and the writer
+  renames a document with the pencil beside its name, on its screen or in the list.
 
 `useUpload` in `src/client/documents/useDocuments.ts` then:
 
-1. Opens the `document` row with the title and page count.
+1. Opens the index row, and the room opens one page per image or PDF page.
 2. Stores the PDF, if there is one.
 3. Draws and stores each page image, three at a time.
 
-If the tab closes partway, the stored pages stay, and the reader marks the rest "no image".
-The writer can add the missing ones back with **+ add pages**.
+If the tab closes partway, the stored pages stay, and a page with no image offers "Choose an
+image for page N".
 
-## Page keys and places
+## Page keys, places and names
 
-A page has two numbers:
+A page has two numbers and an optional name:
 
-- **Its key** (`page`) is what its image and scans are stored under. Keys come from the
-  document's `next_page` counter, so a page never changes key and a deleted page's key is
+- **Its key** (`page`) is what its image, scans and scan job are stored under. Keys come from
+  the room's `next_page` counter, so a page never changes key and a deleted page's key is
   never handed out again. The image route tells browsers to cache a page's image by its key
   forever, so a reused key would show the deleted image.
 - **Its place** is where it sits in reading order, counted from 1. The reader, the page
-  list, and the `?page=` search param all use places.
+  list, and the `?page=` search param all use places. `position` is a REAL, so a page moves
+  or new pages arrive between two others without renumbering the rest, and deleting a page
+  leaves a gap that nothing reads.
+- **Its name** (`label`) is the writer's, such as "diagrams". The page list shows
+  "3. diagrams" for a named page and "p. 3" otherwise.
 
-Reordering rewrites `position` only, so it never moves a file in R2 or a scan in D1.
-`PUT /api/documents/:id/order` takes every key in the new order and refuses a list that
-leaves a page out or names one twice.
+Every route takes keys. A move names the page and the page it now follows
+(`POST /api/documents/:id/move`), and adding pages names the page they follow
+(`POST /api/documents/:id/pages`), so a tab holding an old order still points at the page the
+writer meant.
 
-## Reordering and adding pages
+## Changing pages
 
 - **Reorder:** drag a page's grip in the page list, or focus the grip and use Space and the
-  arrow keys. The order saves at once, and the page on screen follows its new place.
+  arrow keys. The list shows the move at once and the room's order takes over when it lands,
+  and the page on screen follows its new place.
 - **Add images to an open document:** drop them on the document screen, or use
   **+ add pages** under the page list. A dialog asks where they go: at the end, at the
-  beginning, after page N, or before page N. The dialog turns that place into the key of
-  the page the new ones follow, and `POST /api/documents/:id/pages` takes that key
-  (`afterPage`, or null for first). It opens the new rows under new keys, then the client
-  stores their images. A PDF dropped on a document is refused, because a document has at
+  beginning, after page N, or before page N, and turns that place into the key of the page
+  the new ones follow. A PDF dropped on a document is refused, because a document has at
   most one source PDF.
-- **Fill a blank page:** a page with no image, which an interrupted upload leaves behind,
-  offers "Choose an image for page N". The upload route stores one image per key and refuses
-  a second, so the image route can tell browsers to cache it forever.
-- **Delete a page:** "delete page" in the page's header takes it out of the order, closes
-  the gap, and deletes its image and scans. "delete document", under the page list, deletes
-  the whole document.
+- **Fill a blank page:** the upload route stores one image per key and refuses a second, so
+  the image route can tell browsers to cache it forever.
+- **Name a page:** the pencil beside "Page N" in its header. An empty name clears it.
+- **Delete a page:** "delete page" in the page's header takes the page, its image, its scans
+  and its job out. "delete document", under the page list, deletes the whole document.
 - **Drop onto the Documents list:** a dropped PDF or stack of images becomes a new document,
   the same as picking files.
 
 ## Scanning
 
-`POST /api/documents/:id/pages/:page/scans` runs the model inside the request and stores the
-result. A batch is the client calling it once per page, two at a time, from `useScanQueue`.
-Closing the tab stops the batch after the scans in flight.
+The writer asks for pages to be scanned (`POST /api/documents/:id/scans`), and the room queues
+one `scan_job` per page that has an image, skipping any already queued or running. The room
+runs its queue off a Durable Object alarm, two scans at a time, so a batch keeps going when the
+writer leaves the screen, reloads, or closes the tab. A job that succeeds is deleted in the
+same commit that adds its scan; a job that fails stays, marked `failed` with a sentence, until
+the page is scanned again. A job that reads `running` when the room wakes was cut off by a
+restart, so it goes back in the queue.
 
 `src/server/llm/vision.ts` sends the page image as a base64 data URI with one transcription
 instruction, through the same AI Gateway as the text model. It is the only place a vision
-model is named, as `docs/llm.md` describes. Moondream takes its own `task: 'query'` input,
-with `reasoning` off because the trace is billed as output. The other engines take chat
-messages.
+model is named, as `docs/llm.md` describes. Every engine runs with its reasoning off, because a
+transcription has nothing to reason about, and a reasoning model can spend its whole output
+budget thinking and answer with no text. Each model takes the switch its own way: Moondream's
+`reasoning: false`, Gemma's `enable_thinking: false`, Kimi's `thinking: false`. The output
+ceiling is set high, at Moondream's documented maximum of 28,672 tokens and at 32,768 for the
+others.
 
-When a scan fails, the reader shows a fixed sentence and the Worker logs the reason. The
-reason stays off the screen, because a binding error can carry a redirect chain with sign-in
-tokens in it.
+Each scan records what the model reported: tokens in and out, the reasoning tokens among the
+output, and why the model stopped (`finish_reason`). When a scan comes back empty, the reader
+says why: a model that stopped at its token ceiling "ran out of room"; one that stopped on its
+own "found no text", and a sharper or larger image may help.
+
+When a scan fails, the reader shows a fixed sentence and the room logs the reason. The reason
+stays off the screen, because a binding error can carry a redirect chain with sign-in tokens
+in it.
 
 The labels and prices the client shows are in `ENGINES` in `src/shared/document.ts`, and the
 model ids are in `src/server/llm/vision.ts`:
@@ -107,21 +138,22 @@ model ids are in `src/server/llm/vision.ts`:
 | Moondream 3.1 | `@cf/moondream/moondream3.1-9B-A2B` | $0.30 / $1.00                |
 | Kimi K2.6     | `@cf/moonshotai/kimi-k2.6`          | $0.95 / $4.00                |
 
-Each scan stores the token counts the model reported. The engine picker shows a cost per 100
-pages, averaged from this document's measured scans, or from a guess of 2,000 tokens in and
-800 out when an engine has none.
+The engine picker shows a cost per 100 pages, averaged from this document's measured scans,
+or from a guess of 2,000 tokens in and 800 out when an engine has none.
 
 ## Choosing a scan
 
 The first scan of a page becomes the shown one. Later scans leave that choice alone, and the
 writer picks another from the chips above the text. `PATCH /api/documents/:id/pages/:page`
-saves the choice.
+saves the choice, and the page's name.
 
-A writer-edited version of a page would be one more row in `document_scan`, with its own
+A writer-edited or model-cleaned version of a page would be one more `scan` row with its own
 `engine` value, so the chooser and the shown-scan rule would need no change.
 
 ## Not built yet
 
-- Search over the scanned text (D1 FTS5 is the likely first step).
+- Scanning a page in parts (halves or columns), joined afterwards, for pages a model reads
+  poorly whole.
+- A text-model cleanup pass over a scan, kept as one more scan of the page.
+- Search over the scanned text.
 - A text-model pass that joins sentences across pages and marks chapter breaks.
-- Scanning that keeps going after the tab closes (Workflows or Queues).

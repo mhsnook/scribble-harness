@@ -25,8 +25,6 @@ export interface DocumentListProps {
 	/** One PDF, or images to take as pages in filename order. */
 	onAdd: (files: File[]) => void
 	onRename: (id: string, title: string) => void
-	/** Pages waiting or running, by document id, for documents with a batch going. */
-	scanning?: ReadonlyMap<string, number>
 }
 
 export function DocumentList({
@@ -35,7 +33,6 @@ export function DocumentList({
 	failure = null,
 	onAdd,
 	onRename,
-	scanning = new Map(),
 }: DocumentListProps) {
 	const busy = progress.phase !== 'idle'
 
@@ -82,7 +79,6 @@ export function DocumentList({
 									document={document}
 									key={document.id}
 									onRename={(title) => onRename(document.id, title)}
-									scanning={scanning.get(document.id) ?? 0}
 								/>
 							))}
 						</div>
@@ -104,11 +100,9 @@ const columns = 'grid grid-cols-[minmax(0,1fr)_11rem_8rem] items-baseline gap-3 
 function DocumentRow({
 	document,
 	onRename,
-	scanning,
 }: {
 	document: DocumentEntry
 	onRename: (title: string) => void
-	scanning: number
 }) {
 	const [editing, setEditing] = useState(false)
 
@@ -147,8 +141,8 @@ function DocumentRow({
 			)}
 			<span className="text-12 text-muted">
 				{document.scannedCount} of {document.pageCount} scanned
-				{scanning === 0 ? null : (
-					<span className="text-faint"> · scanning {scanning}</span>
+				{document.scanningCount === 0 ? null : (
+					<span className="text-faint"> · scanning {document.scanningCount}</span>
 				)}
 			</span>
 			<span className="text-12 text-muted">{dateAndTime(document.createdAt)}</span>

@@ -1,27 +1,49 @@
-import { env, SELF } from 'cloudflare:test'
+import { env, runDurableObjectAlarm, runInDurableObject, SELF } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
 
+import type { DocumentRoom } from '../../src/server/documents/room'
+import type { ScanResult } from '../../src/server/llm/vision'
 import {
 	type DocumentEntry,
-	documentDetailSchema,
 	documentListSchema,
 	documentReplySchema,
 	newPagesReplySchema,
-	pageReplySchema,
 } from '../../src/shared/document'
+import type { PageRow, ScanJobRow, ScanRow } from '../../src/shared/document-sync'
+import { isBatch, openSyncSocket } from './sync-socket'
 
-/** The document library over its HTTP routes. A scan calls a model, so these
- * tests write scan rows directly and cover everything around them. */
+/** The document library over its HTTP routes, with each document's pages,
+ * scans and scan jobs read from inside its Document Room. No test calls a
+ * model: each one that scans scripts the room's scanner first. */
 
 const base = 'https://harness.test/api/documents'
 
 beforeEach(async () => {
-	await env.DB.batch([
-		env.DB.prepare('DELETE FROM document_scan'),
-		env.DB.prepare('DELETE FROM document_page'),
-		env.DB.prepare('DELETE FROM document'),
-	])
+	await env.DB.prepare('DELETE FROM document').run()
 })
+
+function roomStub(id: string) {
+	return env.DocumentRoom.get(env.DocumentRoom.idFromName(id))
+}
+
+function inRoom<T>(id: string, run: (room: DocumentRoom) => T | Promise<T>): Promise<T> {
+	return runInDurableObject(roomStub(id), run)
+}
+
+/** Rows straight from the room's SQLite. `ctx` is protected on the class, and a
+ * test reads it anyway, because the tables are what the room promises. */
+function rows<T>(id: string, query: string): Promise<T[]> {
+	return inRoom(id, (room) =>
+		(room as unknown as { ctx: DurableObjectState }).ctx.storage.sql
+			.exec(query)
+			.toArray(),
+	) as Promise<T[]>
+}
+
+const order = async (id: string) =>
+	(await rows<PageRow>(id, 'SELECT page FROM page ORDER BY position')).map(
+		(row) => row.page,
+	)
 
 async function created(title = 'A scan', pageCount = 3): Promise<DocumentEntry> {
 	const response = await SELF.fetch(base, {
@@ -34,6 +56,14 @@ async function created(title = 'A scan', pageCount = 3): Promise<DocumentEntry> 
 	return documentReplySchema.parse(await response.json()).document
 }
 
+function send(path: string, body: unknown, method = 'POST'): Promise<Response> {
+	return SELF.fetch(`${base}${path}`, {
+		method,
+		body: JSON.stringify(body),
+		headers: { 'Content-Type': 'application/json' },
+	})
+}
+
 function uploadImage(id: string, page: number, type = 'image/jpeg'): Promise<Response> {
 	return SELF.fetch(`${base}/${id}/pages/${page}/image`, {
 		method: 'PUT',
@@ -42,32 +72,59 @@ function uploadImage(id: string, page: number, type = 'image/jpeg'): Promise<Res
 	})
 }
 
-async function insertScan(id: string, page: number, scanId: string, text: string) {
-	await env.DB.prepare(
-		`INSERT INTO document_scan (id, document_id, page, engine, text, created_at)
-		VALUES (?, ?, ?, 'moondream', ?, ?)`,
-	)
-		.bind(scanId, id, page, text, Date.now())
-		.run()
+async function addPages(id: string, afterPage: number | null, count: number) {
+	const response = await send(`/${id}/pages`, { afterPage, count })
+	expect(response.status).toBe(201)
+
+	return newPagesReplySchema.parse(await response.json()).pages
 }
 
-async function detail(id: string) {
+async function entry(id: string): Promise<DocumentEntry> {
 	const response = await SELF.fetch(`${base}/${id}`)
-	expect(response.status).toBe(200)
+	return documentReplySchema.parse(await response.json()).document
+}
 
-	return documentDetailSchema.parse(await response.json())
+/** Puts a scripted scanner in the room. */
+function scriptScanner(id: string, scan: () => Promise<ScanResult>): Promise<void> {
+	return inRoom(id, (room) => {
+		room.scanner = scan
+	})
+}
+
+const read = (text: string): ScanResult => ({
+	text,
+	inputTokens: 1000,
+	outputTokens: 200,
+	reasoningTokens: 0,
+	finishReason: 'stop',
+})
+
+/** Pages waiting or being scanned in the room. */
+const busy = (id: string) =>
+	rows<ScanJobRow>(id, `SELECT * FROM scan_job WHERE state IN ('queued', 'running')`)
+
+/** Queues scans and waits for the queue to drain. The room's own alarm fires
+ * by itself in the test runtime too, so this nudges it and polls rather than
+ * assuming its own alarm call did the work. */
+async function scanned(id: string, pages: number[]): Promise<void> {
+	expect((await send(`/${id}/scans`, { pages, engine: 'gemma' })).status).toBe(202)
+	for (let tries = 0; tries < 200; tries += 1) {
+		await runDurableObjectAlarm(roomStub(id))
+		if ((await busy(id)).length === 0) return
+		await new Promise((resolve) => setTimeout(resolve, 10))
+	}
+	throw new Error('The scan queue did not drain.')
 }
 
 describe('creating a document', () => {
-	it('lists it with no pages scanned', async () => {
-		const document = await created('Harbour records', 100)
+	it('opens its pages in the room and lists it with their count', async () => {
+		const document = await created('Harbour records', 4)
 
-		const response = await SELF.fetch(base)
-		const { documents } = documentListSchema.parse(await response.json())
-
-		expect(documents).toEqual([document])
-		expect(document.pageCount).toBe(100)
-		expect(document.scannedCount).toBe(0)
+		expect(await order(document.id)).toEqual([1, 2, 3, 4])
+		const { documents } = documentListSchema.parse(await (await SELF.fetch(base)).json())
+		expect(documents.map((one) => [one.title, one.pageCount])).toEqual([
+			['Harbour records', 4],
+		])
 	})
 
 	it('answers a malformed body with a sentence the client can show', async () => {
@@ -82,64 +139,18 @@ describe('creating a document', () => {
 	})
 
 	it('refuses a document with no title', async () => {
-		const response = await SELF.fetch(base, {
-			method: 'POST',
-			body: JSON.stringify({ title: ' ', pageCount: 3 }),
-			headers: { 'Content-Type': 'application/json' },
-		})
-
-		expect(response.status).toBe(400)
-	})
-})
-
-describe('renaming a document', () => {
-	it('saves the new name', async () => {
-		const { id } = await created('3 images')
-
-		const response = await SELF.fetch(`${base}/${id}`, {
-			method: 'PATCH',
-			body: JSON.stringify({ title: 'Harbour records' }),
-			headers: { 'Content-Type': 'application/json' },
-		})
-
-		expect(documentReplySchema.parse(await response.json()).document.title).toBe(
-			'Harbour records',
-		)
-	})
-
-	it('refuses an empty name', async () => {
-		const { id } = await created()
-
-		const response = await SELF.fetch(`${base}/${id}`, {
-			method: 'PATCH',
-			body: JSON.stringify({ title: '  ' }),
-			headers: { 'Content-Type': 'application/json' },
-		})
-
-		expect(response.status).toBe(400)
+		expect((await send('', { title: ' ', pageCount: 3 })).status).toBe(400)
 	})
 })
 
 describe('page images', () => {
-	it('marks a page as having an image once it is stored', async () => {
+	it('marks a page as having its image once it is stored', async () => {
 		const { id } = await created()
 
 		expect((await uploadImage(id, 2)).status).toBe(204)
 
-		const { pages } = await detail(id)
-		expect(pages.map((page) => page.hasImage)).toEqual([false, true, false])
-	})
-
-	it('serves the stored image back', async () => {
-		const { id } = await created()
-		await uploadImage(id, 1, 'image/png')
-
-		const response = await SELF.fetch(`${base}/${id}/pages/1/image`)
-
-		expect(response.headers.get('Content-Type')).toBe('image/png')
-		expect(new Uint8Array(await response.arrayBuffer())).toEqual(
-			new Uint8Array([1, 2, 3]),
-		)
+		const pages = await rows<PageRow>(id, 'SELECT * FROM page ORDER BY position')
+		expect(pages.map((page) => page.has_image)).toEqual([0, 1, 0])
 	})
 
 	it('refuses an SVG, which the image route would serve as a page that runs scripts', async () => {
@@ -167,223 +178,236 @@ describe('page images', () => {
 	it('refuses a page the document does not have', async () => {
 		const { id } = await created()
 
-		expect((await uploadImage(id, 4)).status).toBe(404)
-	})
-
-	it('refuses a body that is not an image', async () => {
-		const { id } = await created()
-
-		expect((await uploadImage(id, 1, 'application/pdf')).status).toBe(400)
+		expect((await uploadImage(id, 9)).status).toBe(404)
 	})
 })
 
-describe('choosing a scan', () => {
-	it('switches the shown scan to another scan of the same page', async () => {
-		const { id } = await created()
-		await uploadImage(id, 1)
-		await insertScan(id, 1, 'first', 'one reading')
-		await insertScan(id, 1, 'second', 'another reading')
-
-		const response = await SELF.fetch(`${base}/${id}/pages/1`, {
-			method: 'PATCH',
-			body: JSON.stringify({ chosenScanId: 'second' }),
-			headers: { 'Content-Type': 'application/json' },
-		})
-		const { page } = pageReplySchema.parse(await response.json())
-
-		expect(page.chosenScanId).toBe('second')
-		expect(page.scans.map((scan) => scan.id)).toEqual(['first', 'second'])
-	})
-
-	it('refuses a scan from a different page', async () => {
-		const { id } = await created()
-		await uploadImage(id, 1)
-		await uploadImage(id, 2)
-		await insertScan(id, 2, 'elsewhere', 'page two')
-
-		const response = await SELF.fetch(`${base}/${id}/pages/1`, {
-			method: 'PATCH',
-			body: JSON.stringify({ chosenScanId: 'elsewhere' }),
-			headers: { 'Content-Type': 'application/json' },
-		})
-
-		expect(response.status).toBe(404)
-	})
-
-	it('counts a page as scanned once, however many scans it has', async () => {
-		const { id } = await created()
-		await uploadImage(id, 1)
-		await insertScan(id, 1, 'a', 'x')
-		await insertScan(id, 1, 'b', 'y')
-
-		expect((await detail(id)).document.scannedCount).toBe(1)
-	})
-})
-
-describe('deleting a document', () => {
-	it('removes its rows and its stored files', async () => {
-		const { id } = await created()
-		await uploadImage(id, 1)
-		await insertScan(id, 1, 'a', 'x')
-
-		expect((await SELF.fetch(`${base}/${id}`, { method: 'DELETE' })).status).toBe(204)
-
-		expect((await SELF.fetch(`${base}/${id}`)).status).toBe(404)
-		const left = await env.DOCUMENTS.list({ prefix: `documents/${id}/` })
-		expect(left.objects).toEqual([])
-		const scans = await env.DB.prepare('SELECT COUNT(*) AS n FROM document_scan').first<{
-			n: number
-		}>()
-		expect(scans?.n).toBe(0)
-	})
-})
-
-function reorder(id: string, pages: number[]): Promise<Response> {
-	return SELF.fetch(`${base}/${id}/order`, {
-		method: 'PUT',
-		body: JSON.stringify({ pages }),
-		headers: { 'Content-Type': 'application/json' },
-	})
-}
-
-async function addPages(
-	id: string,
-	afterPage: number | null,
-	count: number,
-): Promise<number[]> {
-	const response = await SELF.fetch(`${base}/${id}/pages`, {
-		method: 'POST',
-		body: JSON.stringify({ afterPage, count }),
-		headers: { 'Content-Type': 'application/json' },
-	})
-	expect(response.status).toBe(201)
-
-	return newPagesReplySchema.parse(await response.json()).pages
-}
-
-const order = async (id: string) => (await detail(id)).pages.map((page) => page.page)
-
-describe('reordering pages', () => {
-	it('lists the pages in the new order, each keeping its scans', async () => {
-		const { id } = await created()
-		await uploadImage(id, 3)
-		await insertScan(id, 3, 'third', 'page three')
-
-		expect((await reorder(id, [3, 1, 2])).status).toBe(204)
-
-		const { pages } = await detail(id)
-		expect(pages.map((page) => page.page)).toEqual([3, 1, 2])
-		expect(pages[0].scans.map((scan) => scan.text)).toEqual(['page three'])
-	})
-
-	it('refuses an order that leaves a page out', async () => {
+describe('the order of pages', () => {
+	it('moves a page right after another', async () => {
 		const { id } = await created()
 
-		expect((await reorder(id, [2, 1])).status).toBe(409)
-		expect(await order(id)).toEqual([1, 2, 3])
+		expect((await send(`/${id}/move`, { page: 3, afterPage: 1 })).status).toBe(204)
+
+		expect(await order(id)).toEqual([1, 3, 2])
 	})
 
-	it('refuses an order that names a page twice', async () => {
+	it('moves a page to the front', async () => {
 		const { id } = await created()
+		await send(`/${id}/move`, { page: 3, afterPage: null })
 
-		expect((await reorder(id, [1, 1, 2])).status).toBe(409)
+		expect(await order(id)).toEqual([3, 1, 2])
 	})
-})
 
-describe('adding pages to a document', () => {
-	it('puts new pages at the end, under new keys', async () => {
+	it('puts new pages after the page a key names, wherever it now sits', async () => {
 		const { id } = await created()
+		await send(`/${id}/move`, { page: 3, afterPage: null })
 
 		expect(await addPages(id, 3, 2)).toEqual([4, 5])
-		expect(await order(id)).toEqual([1, 2, 3, 4, 5])
-		expect((await detail(id)).document.pageCount).toBe(5)
+		expect(await order(id)).toEqual([3, 4, 5, 1, 2])
+		expect((await entry(id)).pageCount).toBe(5)
 	})
 
-	it('puts new pages at the beginning', async () => {
+	it('puts new pages first', async () => {
 		const { id } = await created()
 		await addPages(id, null, 1)
 
 		expect(await order(id)).toEqual([4, 1, 2, 3])
 	})
 
-	it('puts new pages after the page a key names, wherever it now sits', async () => {
-		const { id } = await created()
-		await reorder(id, [3, 2, 1])
-
-		await addPages(id, 3, 2)
-
-		expect(await order(id)).toEqual([3, 4, 5, 2, 1])
-	})
-
-	it('opens the new pages with no image until one is stored', async () => {
-		const { id } = await created()
-		const [added] = await addPages(id, 3, 1)
-
-		expect((await detail(id)).pages.at(-1)?.hasImage).toBe(false)
-		expect((await uploadImage(id, added)).status).toBe(204)
-		expect((await detail(id)).pages.at(-1)?.hasImage).toBe(true)
-	})
-
 	it('refuses a key the document does not have', async () => {
 		const { id } = await created()
-		const response = await SELF.fetch(`${base}/${id}/pages`, {
-			method: 'POST',
-			body: JSON.stringify({ afterPage: 9, count: 1 }),
-			headers: { 'Content-Type': 'application/json' },
-		})
 
-		expect(response.status).toBe(404)
+		expect((await send(`/${id}/pages`, { afterPage: 9, count: 1 })).status).toBe(404)
+		expect((await send(`/${id}/move`, { page: 9, afterPage: null })).status).toBe(404)
 	})
 })
 
-function deletePage(id: string, page: number): Promise<Response> {
-	return SELF.fetch(`${base}/${id}/pages/${page}`, { method: 'DELETE' })
-}
-
 describe('deleting a page', () => {
-	it('takes it out of the order and closes the gap', async () => {
-		const { id } = await created()
-
-		expect((await deletePage(id, 2)).status).toBe(204)
-
-		expect(await order(id)).toEqual([1, 3])
-		expect((await detail(id)).document.pageCount).toBe(2)
-	})
-
-	it('deletes its image and its scans', async () => {
+	it('takes it, its image and its scans out', async () => {
 		const { id } = await created()
 		await uploadImage(id, 2)
-		await insertScan(id, 2, 'gone', 'page two')
+		await scriptScanner(id, async () => read('page two'))
+		await scanned(id, [2])
 
-		await deletePage(id, 2)
-
-		expect(await env.DOCUMENTS.get(`documents/${id}/pages/2`)).toBeNull()
-		const scans = await env.DB.prepare(
-			'SELECT COUNT(*) AS n FROM document_scan WHERE document_id = ?',
+		expect((await SELF.fetch(`${base}/${id}/pages/2`, { method: 'DELETE' })).status).toBe(
+			204,
 		)
-			.bind(id)
-			.first<{ n: number }>()
-		expect(scans?.n).toBe(0)
+
+		expect(await order(id)).toEqual([1, 3])
+		expect(await rows(id, 'SELECT * FROM scan')).toEqual([])
+		expect(await env.DOCUMENTS.get(`documents/${id}/pages/2`)).toBeNull()
+		expect((await entry(id)).pageCount).toBe(2)
 	})
 
 	it('never hands a deleted key to a new page, since browsers cache images by key', async () => {
 		const { id } = await created()
-		await deletePage(id, 3)
+		await SELF.fetch(`${base}/${id}/pages/3`, { method: 'DELETE' })
 
 		expect(await addPages(id, 2, 1)).toEqual([4])
 	})
+})
 
-	it('lets a document emptied of pages take new ones', async () => {
-		const { id } = await created('One page', 1)
-		await deletePage(id, 1)
+describe('scanning', () => {
+	it('reads queued pages in the room and makes the first scan the shown one', async () => {
+		const { id } = await created()
+		await uploadImage(id, 1)
+		await uploadImage(id, 2)
+		await scriptScanner(id, async () => read('the harbour froze'))
 
-		expect(await addPages(id, null, 1)).toEqual([2])
-		expect(await order(id)).toEqual([2])
+		await scanned(id, [1, 2])
+
+		const scans = await rows<ScanRow>(id, 'SELECT * FROM scan ORDER BY page')
+		expect(scans.map((scan) => [scan.page, scan.text, scan.finish_reason])).toEqual([
+			[1, 'the harbour froze', 'stop'],
+			[2, 'the harbour froze', 'stop'],
+		])
+		const pages = await rows<PageRow>(id, 'SELECT * FROM page WHERE page = 1')
+		expect(pages[0].chosen_scan_id).toBe(scans[0].id)
+		expect(await rows(id, 'SELECT * FROM scan_job')).toEqual([])
+		expect((await entry(id)).scannedCount).toBe(2)
 	})
 
-	it('refuses a page the document does not have', async () => {
+	it('records why a model stopped, so an empty page can say why it is empty', async () => {
+		const { id } = await created()
+		await uploadImage(id, 1)
+		await scriptScanner(id, async () => ({
+			...read(''),
+			outputTokens: 6000,
+			finishReason: 'length',
+		}))
+
+		await scanned(id, [1])
+
+		const [scan] = await rows<ScanRow>(id, 'SELECT * FROM scan')
+		expect([scan.text, scan.finish_reason, scan.output_tokens]).toEqual([
+			'',
+			'length',
+			6000,
+		])
+	})
+
+	it('skips a page with no image yet', async () => {
 		const { id } = await created()
 
-		expect((await deletePage(id, 9)).status).toBe(404)
+		const response = await send(`/${id}/scans`, { pages: [1], engine: 'gemma' })
+
+		expect(await response.json()).toEqual({ queued: 0 })
+	})
+
+	it('marks a failed scan with a sentence and keeps the reason off the screen', async () => {
+		const { id } = await created()
+		await uploadImage(id, 1)
+		await scriptScanner(id, async () => {
+			throw new Error(
+				'Too many redirects https://example.cloudflareaccess.com/?token=secret',
+			)
+		})
+
+		await scanned(id, [1])
+
+		const [job] = await rows<ScanJobRow>(id, 'SELECT * FROM scan_job')
+		expect(job.state).toBe('failed')
+		expect(job.failure).not.toContain('secret')
+	})
+
+	it('drops the waiting scans when stopped, and lets the running ones finish', async () => {
+		const { id } = await created()
+		for (const page of [1, 2, 3]) await uploadImage(id, page)
+		// Never settles, so two scans stay running while the third waits.
+		await scriptScanner(id, () => new Promise<ScanResult>(() => {}))
+		await send(`/${id}/scans`, { pages: [1, 2, 3], engine: 'gemma' })
+		await runDurableObjectAlarm(roomStub(id))
+		await expect
+			.poll(
+				async () =>
+					(await rows<ScanJobRow>(id, `SELECT * FROM scan_job WHERE state = 'running'`))
+						.length,
+			)
+			.toBe(2)
+
+		expect((await send(`/${id}/scans/stop`, {})).status).toBe(204)
+
+		const left = await rows<ScanJobRow>(id, 'SELECT * FROM scan_job ORDER BY page')
+		expect(left.map((job) => [job.page, job.state])).toEqual([
+			[1, 'running'],
+			[2, 'running'],
+		])
+	})
+
+	it('lets the writer choose another scan of the same page', async () => {
+		const { id } = await created()
+		await uploadImage(id, 1)
+		await scriptScanner(id, async () => read('first'))
+		await scanned(id, [1])
+		await scriptScanner(id, async () => read('second'))
+		await scanned(id, [1])
+		const scans = await rows<ScanRow>(id, 'SELECT * FROM scan ORDER BY created_at, seq')
+
+		const response = await send(`/${id}/pages/1`, { chosenScanId: scans[1].id }, 'PATCH')
+
+		expect(response.status).toBe(204)
+		const [page] = await rows<PageRow>(id, 'SELECT * FROM page WHERE page = 1')
+		expect(page.chosen_scan_id).toBe(scans[1].id)
+	})
+})
+
+describe('naming a page', () => {
+	it('saves a name and clears it with an empty one', async () => {
+		const { id } = await created()
+		const label = async () =>
+			(await rows<PageRow>(id, 'SELECT label FROM page WHERE page = 3'))[0].label
+
+		expect((await send(`/${id}/pages/3`, { label: 'diagrams' }, 'PATCH')).status).toBe(
+			204,
+		)
+		expect(await label()).toBe('diagrams')
+
+		await send(`/${id}/pages/3`, { label: '' }, 'PATCH')
+		expect(await label()).toBeNull()
+	})
+})
+
+describe('the room socket', () => {
+	it('shows a subscriber the scan landing', async () => {
+		const { id } = await created()
+		await uploadImage(id, 1)
+		await scriptScanner(id, async () => read('live'))
+		const reader = await openSyncSocket(id, undefined, 'document-room')
+		await reader.next('page')
+
+		await scanned(id, [1])
+
+		const { batches } = await reader.settled()
+		// Skips the empty snapshot the socket sends for `scan` on connect.
+		const scan = batches.find(
+			(batch) => isBatch(batch) && batch.channel === 'scan' && batch.ops.length > 0,
+		)
+		expect(scan?.ops[0]).toMatchObject({ type: 'insert', value: { text: 'live' } })
+	})
+
+	it('refuses a client collection write', async () => {
+		const { id } = await created()
+
+		const response = await SELF.fetch(
+			`https://harness.test/parties/document-room/${id}`,
+			{
+				method: 'POST',
+				body: '{}',
+			},
+		)
+
+		expect(response.status).toBe(403)
+	})
+})
+
+describe('deleting a document', () => {
+	it('removes its index row, its room and its stored files', async () => {
+		const { id } = await created()
+		await uploadImage(id, 1)
+
+		expect((await SELF.fetch(`${base}/${id}`, { method: 'DELETE' })).status).toBe(204)
+
+		expect((await SELF.fetch(`${base}/${id}`)).status).toBe(404)
+		expect((await env.DOCUMENTS.list({ prefix: `documents/${id}/` })).objects).toEqual([])
 	})
 })

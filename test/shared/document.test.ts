@@ -13,6 +13,8 @@ function scan(
 		text: id,
 		inputTokens,
 		outputTokens,
+		reasoningTokens: null,
+		finishReason: null,
 		createdAt: 1,
 	}
 }
@@ -43,6 +45,7 @@ describe('the scan a page shows', () => {
 		page: 1,
 		hasImage: true,
 		chosenScanId,
+		label: null,
 		scans: [scan('old'), scan('new')],
 	})
 

@@ -31,12 +31,21 @@
         "name": "ArticleAgent",
         "class_name": "ArticleAgent",
       },
+      // One Document Room per document — docs/documents.md.
+      {
+        "name": "DocumentRoom",
+        "class_name": "DocumentRoom",
+      },
     ],
   },
   "migrations": [
     {
       "tag": "v1",
       "new_sqlite_classes": ["ArticleAgent"],
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["DocumentRoom"],
     },
   ],
   // The article index — docs/articles.md. Its schema lives in ./migrations;

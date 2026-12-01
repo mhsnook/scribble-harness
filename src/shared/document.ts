@@ -82,23 +82,30 @@ export const documentEntrySchema = z.strictObject({
 	pageCount: z.number().int().nonnegative(),
 	/** Pages with at least one scan. */
 	scannedCount: z.number().int().nonnegative(),
+	/** Pages waiting or being scanned. */
+	scanningCount: z.number().int().nonnegative(),
 	createdAt: z.number().int(),
 	updatedAt: z.number().int(),
 })
 export type DocumentEntry = z.infer<typeof documentEntrySchema>
 
-export const documentScanSchema = z.strictObject({
+const documentScanSchema = z.strictObject({
 	id: z.string().min(1),
 	engine: scanEngineSchema,
 	text: z.string(),
 	/** Null when the model did not report usage. */
 	inputTokens: z.number().int().nullable(),
 	outputTokens: z.number().int().nullable(),
+	/** Of the output, the tokens the model spent reasoning. */
+	reasoningTokens: z.number().int().nullable(),
+	/** Why the model stopped: `stop` for a finished answer, `length` for one cut
+	 * off at the token budget. Null when the model did not say. */
+	finishReason: z.string().nullable(),
 	createdAt: z.number().int(),
 })
 export type DocumentScan = z.infer<typeof documentScanSchema>
 
-export const documentPageSchema = z.strictObject({
+const documentPageSchema = z.strictObject({
 	/** The page's key, which its image and scans are stored under. It is the
 	 * upload order and never changes, so it is not the page's place: a document
 	 * lists its pages in reading order, and the place is the index there. */
@@ -107,6 +114,8 @@ export const documentPageSchema = z.strictObject({
 	/** The scan the reader shows. Null until the first scan lands, which the
 	 * server then picks. */
 	chosenScanId: z.string().nullable(),
+	/** The writer's name for the page. Null when it has none. */
+	label: z.string().nullable(),
 	/** Oldest first. */
 	scans: z.array(documentScanSchema),
 })
@@ -115,14 +124,6 @@ export type DocumentPage = z.infer<typeof documentPageSchema>
 export const documentListSchema = z.object({ documents: z.array(documentEntrySchema) })
 
 export const documentReplySchema = z.object({ document: documentEntrySchema })
-
-/** One document whole, every page and every scan, because a 100-page book's
- * text is a few hundred KB and the reader flips pages without a round trip. */
-export const documentDetailSchema = z.object({
-	document: documentEntrySchema,
-	pages: z.array(documentPageSchema),
-})
-export type DocumentDetail = z.infer<typeof documentDetailSchema>
 
 export const newDocumentSchema = z.strictObject({
 	title: z.string().trim().min(1),
@@ -133,9 +134,11 @@ export type NewDocument = z.infer<typeof newDocumentSchema>
 export const documentEditSchema = z.strictObject({ title: z.string().trim().min(1) })
 export type DocumentEdit = z.infer<typeof documentEditSchema>
 
-/** Every page key of the document, in the new reading order. */
-export const pageOrderSchema = z.strictObject({
-	pages: z.array(z.number().int().positive()).min(1),
+/** Moves the page with key `page` to right after the page with key
+ * `afterPage`, or first when it is null. */
+export const pageMoveSchema = z.strictObject({
+	page: z.number().int().positive(),
+	afterPage: z.number().int().positive().nullable(),
 })
 
 /** New pages go right after the page with key `afterPage`, or first when it is
@@ -151,13 +154,23 @@ export const newPagesReplySchema = z.object({
 	pages: z.array(z.number().int().positive()),
 })
 
+/** Pages to scan, by key. The room skips any already waiting or being read. */
 export const scanRequestSchema = z.strictObject({
+	pages: z.array(z.number().int().positive()).min(1).max(2000),
 	engine: scanEngineSchema.default(DEFAULT_ENGINE),
 })
 
-export const pageChoiceSchema = z.strictObject({ chosenScanId: z.string().min(1) })
-
-export const pageReplySchema = z.object({ page: documentPageSchema })
+/** A change to one page: the scan it shows, its name, or both. An empty name
+ * clears it. */
+export const pageEditSchema = z
+	.strictObject({
+		chosenScanId: z.string().min(1).optional(),
+		label: z.string().trim().max(80).optional(),
+	})
+	.refine((edit) => edit.chosenScanId !== undefined || edit.label !== undefined, {
+		error: 'A page edit changes the shown scan, the name, or both.',
+	})
+export type PageEdit = z.infer<typeof pageEditSchema>
 
 /** The scan a page shows, which falls back to the newest when the chosen id is
  * missing, so a deleted scan cannot blank the page. */

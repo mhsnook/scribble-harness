@@ -10,10 +10,15 @@ import { PROTO_PARAM, PROTO_VALUE, type SequencedBatch } from 'party-db'
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-export async function openSyncSocket(name: string, since?: number) {
+export async function openSyncSocket(
+	name: string,
+	since?: number,
+	/** The room's party, which is its Durable Object binding in kebab-case. */
+	party = 'article-agent',
+) {
 	const query = since === undefined ? '' : `&since=${since}`
 	const response = await SELF.fetch(
-		`https://harness.test/parties/article-agent/${name}?${PROTO_PARAM}=${PROTO_VALUE}${query}`,
+		`https://harness.test/parties/${party}/${name}?${PROTO_PARAM}=${PROTO_VALUE}${query}`,
 		{ headers: { Upgrade: 'websocket' } },
 	)
 

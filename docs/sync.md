@@ -3,6 +3,12 @@
 party-db (`mhsnook/party-db`, checked out at `~/code/party-db`) runs inside the Article Agent
 and serves the `note`, `round` and `offer` collections. Issue #92 set these rules.
 
+The Document Room is a second room, one per document, serving `page`, `scan` and `scan_job`
+(`docs/documents.md`). It subclasses `PartyDbServer` directly, since it has no Agents SDK
+base to share a socket with, and it follows the rules below: server writes through
+`commit()`, client collection writes refused, `oplogRetention` at 200. Both rooms' clients
+are built by `roomClients` in `src/client/lib/rooms.ts`.
+
 ## Hosting
 
 The Article Agent cannot subclass `PartyDbServer`, because it already extends `AIChatAgent`.

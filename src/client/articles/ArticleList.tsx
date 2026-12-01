@@ -45,6 +45,7 @@ export function ArticleList({
 	return (
 		<>
 			<TitleBar
+				logo
 				title="Articles"
 				actions={
 					<>

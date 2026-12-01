@@ -33,7 +33,7 @@ export function ArticlesFailed({ error, reset }: ErrorComponentProps) {
 
 	return (
 		<Screen>
-			<TitleBar title="Articles" />
+			<TitleBar logo title="Articles" />
 			<div className="flex flex-col items-start gap-3 p-4">
 				<Notice>Your Articles didn't load. {reasonFor(error)}</Notice>
 				<Button onClick={again} size="sm">

@@ -41,7 +41,7 @@ function DocumentRoute() {
 	const { documentId } = Route.useParams()
 
 	// Keyed on the id, because the router keeps this component mounted when only
-	// the id changes, and the scan queue and selection belong to one document.
+	// the id changes, and the page selection belongs to one document.
 	return <DocumentScreen documentId={documentId} key={documentId} />
 }
 

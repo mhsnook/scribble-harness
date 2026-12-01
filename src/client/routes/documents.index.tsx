@@ -5,6 +5,7 @@ import { FileDrop } from '../components/FileDrop'
 import { Screen } from '../components/Frame'
 import { Loading } from '../components/Loading'
 import { DocumentList } from '../documents/DocumentList'
+import { useScanCounts } from '../documents/scanQueue'
 import { documentsQuery, useRenameDocument, useUpload } from '../documents/useDocuments'
 
 /** The document library — `docs/documents.md`. */
@@ -22,6 +23,7 @@ function DocumentsRoute() {
 	const { data } = useSuspenseQuery(documentsQuery)
 	const upload = useUpload()
 	const renamer = useRenameDocument()
+	const scanning = useScanCounts()
 	const navigate = useNavigate()
 
 	const add = async (files: File[]) => {
@@ -43,6 +45,7 @@ function DocumentsRoute() {
 					failure={upload.failure ?? renamer.failure}
 					onAdd={add}
 					onRename={renamer.rename}
+					scanning={scanning}
 					progress={upload.progress}
 				/>
 			</FileDrop>

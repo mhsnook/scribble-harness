@@ -27,8 +27,8 @@ function DocumentsRoute() {
 			<DocumentList
 				documents={data}
 				failure={upload.failure}
-				onAdd={async (file) => {
-					const id = await upload.start(file)
+				onAdd={async (files) => {
+					const id = await upload.start(files)
 					if (id !== null) {
 						await navigate({ to: '/documents/$documentId', params: { documentId: id } })
 					}

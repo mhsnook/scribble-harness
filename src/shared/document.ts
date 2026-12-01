@@ -122,6 +122,9 @@ export const newDocumentSchema = z.strictObject({
 })
 export type NewDocument = z.infer<typeof newDocumentSchema>
 
+export const documentEditSchema = z.strictObject({ title: z.string().trim().min(1) })
+export type DocumentEdit = z.infer<typeof documentEditSchema>
+
 export const scanRequestSchema = z.strictObject({
 	engine: scanEngineSchema.default(DEFAULT_ENGINE),
 })

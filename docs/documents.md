@@ -1,14 +1,15 @@
 # The document library
 
-The writer uploads a scanned PDF, and the app reads the text off each page with a vision
-model. The library lives at `/documents`, separate from the article index, and nothing in it
+The writer uploads a scanned PDF, or a stack of page images such as screenshots, and the app
+reads the text off each page with a vision model. The library lives at `/documents`, separate from the article index, and nothing in it
 names an Article. Documents may become sources for an Article later. That relationship is not
 built.
 
 ## Where things live
 
 - **R2, bucket `scribble-documents`, binding `DOCUMENTS`:** the source PDF at
-  `documents/{id}/source.pdf`, and one JPEG per page at `documents/{id}/pages/{n}`.
+  `documents/{id}/source.pdf` when there is one, and one JPEG per page at
+  `documents/{id}/pages/{n}`.
 - **D1, `migrations/0002_documents.sql`:**
   - `document` holds one row per PDF.
   - `document_page` holds one row per page whose image is stored, and the id of the scan
@@ -23,12 +24,22 @@ pnpm exec wrangler r2 bucket create scribble-documents
 
 ## Adding a document
 
-The browser does the PDF work, because a Worker has no canvas to draw a page on.
-`src/client/documents/render.ts` loads pdf.js on first use and draws each page as a JPEG
-with a long side of 2,000px. `useUpload` in `src/client/documents/useDocuments.ts` then:
+The writer picks one PDF, or any number of images. `planUpload` in
+`src/client/documents/pages.ts` decides which, and refuses a mix of the two or more than one
+PDF.
+
+- **A PDF** keeps its filename as the title. `src/client/documents/render.ts` loads pdf.js on
+  first use and draws each page as a JPEG with a long side of 2,000px.
+- **Images** become pages in filename order, comparing numbers as numbers, so "page 2" comes
+  before "page 10" and timestamped screenshots keep the order they were taken in. Each image
+  is redrawn as a JPEG with a long side of at most 2,000px, so every page reaches a model in
+  one format. The title is the name the images share, minus their numbering, and the writer
+  can rename the document from its screen. No source PDF is stored.
+
+`useUpload` in `src/client/documents/useDocuments.ts` then:
 
 1. Opens the `document` row with the title and page count.
-2. Stores the PDF.
+2. Stores the PDF, if there is one.
 3. Draws and stores each page image, three at a time.
 
 If the tab closes partway, the stored pages stay, and the reader marks the rest "no image".

@@ -14,7 +14,7 @@ import {
 } from '../../shared/document'
 import { Button } from '../components/Button'
 import { Chip } from '../components/Chip'
-import { EmptySlot } from '../components/Field'
+import { EmptySlot, InlineInput } from '../components/Field'
 import { FrameBody } from '../components/Frame'
 import { Notice } from '../components/Notice'
 import { BackLink, TitleBar } from '../components/TitleBar'
@@ -29,10 +29,13 @@ import type { ScanQueue } from './useDocuments'
 export interface DocumentViewProps {
 	detail: DocumentDetail
 	page: number
-	onPage: (page: number) => void
+	/** A page number, or a step from the current page. The caller clamps it to
+	 * the document. */
+	onPage: (page: number | ((current: number) => number)) => void
 	queue: ScanQueue
 	onChoose: (page: number, scanId: string) => void
 	onDelete: () => void
+	onRename: (title: string) => void
 	failure?: string | null
 }
 
@@ -43,6 +46,7 @@ export function DocumentView({
 	queue,
 	onChoose,
 	onDelete,
+	onRename,
 	failure = null,
 }: DocumentViewProps) {
 	const { document, pages } = detail
@@ -74,18 +78,22 @@ export function DocumentView({
 		const flip = (event: KeyboardEvent) => {
 			if (event.target instanceof HTMLElement && event.target.closest('input, textarea'))
 				return
-			if (event.key === 'ArrowLeft' && page > 1) onPage(page - 1)
-			if (event.key === 'ArrowRight' && page < pages.length) onPage(page + 1)
+			// Steps from the URL's page rather than this render's, so two quick
+			// presses move two pages.
+			if (event.key === 'ArrowLeft') onPage((current) => current - 1)
+			if (event.key === 'ArrowRight') onPage((current) => current + 1)
 		}
 		window.addEventListener('keydown', flip)
 		return () => window.removeEventListener('keydown', flip)
-	}, [page, pages.length, onPage])
+	}, [onPage])
 
 	return (
 		<>
 			<TitleBar
 				back={<BackLink to="/documents">Documents</BackLink>}
-				title={document.title}
+				title={
+					<TitleInput key={document.title} onRename={onRename} title={document.title} />
+				}
 				subtitle={`${document.scannedCount} of ${document.pageCount} pages scanned`}
 				actions={
 					<>
@@ -151,6 +159,39 @@ export function DocumentView({
 				)}
 			</FrameBody>
 		</>
+	)
+}
+
+/** Saves on Enter or on leaving the field, and Escape puts the saved name back.
+ * Keyed on the saved title by its caller, so a save elsewhere resets the draft. */
+function TitleInput({
+	title,
+	onRename,
+}: {
+	title: string
+	onRename: (title: string) => void
+}) {
+	const [draft, setDraft] = useState(title)
+
+	const save = () => {
+		const next = draft.trim()
+		if (next === '' || next === title) setDraft(title)
+		else onRename(next)
+	}
+
+	return (
+		<span className="block" onBlur={save}>
+			<InlineInput
+				className="[field-sizing:content] max-w-[40vw]"
+				label="Document name"
+				onChange={setDraft}
+				onKeyDown={(event) => {
+					if (event.key === 'Enter') event.currentTarget.blur()
+					if (event.key === 'Escape') setDraft(title)
+				}}
+				value={draft}
+			/>
+		</span>
 	)
 }
 

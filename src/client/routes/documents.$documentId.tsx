@@ -12,6 +12,7 @@ import {
 	documentQuery,
 	useChooseScan,
 	useDeleteDocument,
+	useRenameDocument,
 	useScanQueue,
 } from '../documents/useDocuments'
 import { failureText } from '../lib/failure'
@@ -39,6 +40,7 @@ function DocumentRoute() {
 	const { data } = useSuspenseQuery(documentQuery(documentId))
 	const queue = useScanQueue(documentId)
 	const chooser = useChooseScan(documentId)
+	const renamer = useRenameDocument(documentId)
 	const deleted = useDeleteDocument()
 	const [confirming, setConfirming] = useState(false)
 
@@ -48,10 +50,19 @@ function DocumentRoute() {
 		<Screen>
 			<DocumentView
 				detail={data}
-				failure={chooser.failure}
+				failure={chooser.failure ?? renamer.failure}
 				onChoose={chooser.choose}
 				onDelete={() => setConfirming(true)}
-				onPage={(next) => void navigate({ search: { page: next }, replace: true })}
+				onRename={renamer.rename}
+				onPage={(next) =>
+					void navigate({
+						search: (held) => {
+							const wanted = typeof next === 'function' ? next(held.page ?? 1) : next
+							return { page: Math.min(Math.max(1, wanted), data.pages.length) }
+						},
+						replace: true,
+					})
+				}
 				page={shownPage}
 				queue={queue}
 			/>

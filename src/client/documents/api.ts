@@ -33,6 +33,12 @@ export async function createDocument(sent: NewDocument): Promise<DocumentEntry> 
 		.document
 }
 
+export async function renameDocument(id: string, title: string): Promise<DocumentEntry> {
+	return documentReplySchema.parse(
+		await send(documentUrl(id), { method: 'PATCH', json: { title } }),
+	).document
+}
+
 export async function deleteDocument(id: string): Promise<void> {
 	await send(documentUrl(id), { method: 'DELETE' })
 }

@@ -80,6 +80,34 @@ describe('creating a document', () => {
 	})
 })
 
+describe('renaming a document', () => {
+	it('saves the new name', async () => {
+		const { id } = await created('3 images')
+
+		const response = await SELF.fetch(`${base}/${id}`, {
+			method: 'PATCH',
+			body: JSON.stringify({ title: 'Harbour records' }),
+			headers: { 'Content-Type': 'application/json' },
+		})
+
+		expect(documentReplySchema.parse(await response.json()).document.title).toBe(
+			'Harbour records',
+		)
+	})
+
+	it('refuses an empty name', async () => {
+		const { id } = await created()
+
+		const response = await SELF.fetch(`${base}/${id}`, {
+			method: 'PATCH',
+			body: JSON.stringify({ title: '  ' }),
+			headers: { 'Content-Type': 'application/json' },
+		})
+
+		expect(response.status).toBe(400)
+	})
+})
+
 describe('page images', () => {
 	it('marks a page as having an image once it is stored', async () => {
 		const { id } = await created()

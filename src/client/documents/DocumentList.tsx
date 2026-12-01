@@ -17,7 +17,8 @@ export interface DocumentListProps {
 	documents: readonly DocumentEntry[]
 	progress: UploadProgress
 	failure?: string | null
-	onAdd: (file: File) => void
+	/** One PDF, or images to take as pages in filename order. */
+	onAdd: (files: File[]) => void
 }
 
 export function DocumentList({
@@ -43,13 +44,14 @@ export function DocumentList({
 					>
 						+ add document
 						<input
-							accept="application/pdf"
+							accept="application/pdf,image/*"
 							className="sr-only"
 							disabled={busy}
+							multiple
 							onChange={(event) => {
-								const file = event.target.files?.[0]
+								const files = [...(event.target.files ?? [])]
 								event.target.value = ''
-								if (file !== undefined) onAdd(file)
+								if (files.length > 0) onAdd(files)
 							}}
 							type="file"
 						/>
@@ -64,7 +66,7 @@ export function DocumentList({
 					<GroupHeading count={documents.length}>Library</GroupHeading>
 					{documents.length === 0 ? (
 						<EmptySlot className="min-h-[3.5rem]">
-							No documents yet — add a PDF and it appears in this list
+							No documents yet — add a PDF, or page images, and it appears in this list
 						</EmptySlot>
 					) : (
 						<div className="-mx-2.5 flex flex-col">

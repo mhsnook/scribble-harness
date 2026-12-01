@@ -5,6 +5,7 @@ import {
 	type DocumentEntry,
 	type DocumentPage,
 	type DocumentScan,
+	documentEditSchema,
 	newDocumentSchema,
 	pageChoiceSchema,
 	type ScanEngine,
@@ -176,6 +177,23 @@ export const documentIndex = new Hono<Ctx>()
 		})
 
 		return c.json({ document, pages: detail })
+	})
+
+	.patch('/:id', async (c) => {
+		const sent = documentEditSchema.safeParse(await c.req.json().catch(() => ({})))
+		if (!sent.success) return c.json({ error: z.prettifyError(sent.error) }, 400)
+
+		const id = c.req.param('id')
+		const renamed = await c.env.DB.prepare(
+			'UPDATE document SET title = ?, updated_at = ? WHERE id = ?',
+		)
+			.bind(sent.data.title, Date.now(), id)
+			.run()
+		if (renamed.meta.changes === 0) {
+			return c.json({ error: 'No document carries that id.' }, 404)
+		}
+
+		return c.json({ document: await readDocument(c.env, id) })
 	})
 
 	.delete('/:id', async (c) => {

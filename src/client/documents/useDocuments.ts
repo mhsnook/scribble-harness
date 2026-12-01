@@ -12,13 +12,15 @@ import {
 	chooseScan,
 	createDocument,
 	deleteDocument,
+	renameDocument,
 	fetchDocument,
 	fetchDocuments,
 	scanPage,
 	uploadPageImage,
 	uploadSource,
 } from './api'
-import { openPdf, renderPage } from './render'
+import { planUpload } from './pages'
+import { openPdf, renderImage, renderPage } from './render'
 
 /** The document library through TanStack Query — `docs/documents.md`. */
 
@@ -60,31 +62,41 @@ export type UploadProgress =
 export type Upload = {
 	progress: UploadProgress
 	failure: string | null
-	start: (file: File) => Promise<string | null>
+	start: (files: readonly File[]) => Promise<string | null>
 }
 
 /** Concurrent page uploads. Rendering is the slow half and runs on the main
  * thread, so more than a few in flight only queues requests. */
 const uploadLanes = 3
 
-/** Adds a document: opens the row, stores the PDF, then draws and stores each
- * page image. Answers the new id, or null when it failed. */
+/** Adds a document from one PDF or a stack of images: opens the row, stores the
+ * PDF if there is one, then draws and stores each page image. Answers the new
+ * id, or null when it failed. */
 export function useUpload(): Upload {
 	const client = useQueryClient()
 	const [progress, setProgress] = useState<UploadProgress>({ phase: 'idle' })
 	const [error, setError] = useState<unknown>(null)
 
-	const start = async (file: File): Promise<string | null> => {
+	const start = async (files: readonly File[]): Promise<string | null> => {
 		setError(null)
-		const name = file.name.replace(/\.pdf$/i, '') || 'Untitled document'
+		const plan = planUpload(files)
+		if (plan.kind === 'refused') {
+			setError(new Error(plan.reason))
+			return null
+		}
+		const name = plan.title
 		setProgress({ phase: 'reading', name })
 
 		try {
-			const pdf = await openPdf(file)
-			const total = pdf.numPages
+			const pdf = plan.kind === 'pdf' ? await openPdf(plan.file) : null
+			const images = plan.kind === 'images' ? plan.files : []
+			const total = pdf === null ? images.length : pdf.numPages
+			const draw = (page: number) =>
+				pdf === null ? renderImage(images[page - 1]) : renderPage(pdf, page)
+
 			const document = await createDocument({ title: name, pageCount: total })
 			await client.invalidateQueries({ queryKey: documentsKey, exact: true })
-			await uploadSource(document.id, file)
+			if (plan.kind === 'pdf') await uploadSource(document.id, plan.file)
 
 			let next = 1
 			let done = 0
@@ -92,13 +104,13 @@ export function useUpload(): Upload {
 			const lane = async () => {
 				while (next <= total) {
 					const page = next++
-					await uploadPageImage(document.id, page, await renderPage(pdf, page))
+					await uploadPageImage(document.id, page, await draw(page))
 					done += 1
 					setProgress({ phase: 'uploading', name, done, total })
 				}
 			}
 			await Promise.all(Array.from({ length: uploadLanes }, lane))
-			await pdf.loadingTask.destroy()
+			await pdf?.loadingTask.destroy()
 
 			await client.invalidateQueries({ queryKey: documentsKey })
 			setProgress({ phase: 'idle' })
@@ -127,6 +139,25 @@ export function useDeleteDocument() {
 			return client.invalidateQueries({ queryKey: documentsKey, exact: true })
 		},
 	})
+}
+
+export function useRenameDocument(id: string) {
+	const client = useQueryClient()
+
+	const renamed = useMutation({
+		mutationFn: (title: string) => renameDocument(id, title),
+		onSuccess: (document) => {
+			client.setQueryData<DocumentDetail>(documentQuery(id).queryKey, (held) =>
+				held === undefined ? held : { ...held, document },
+			)
+			return client.invalidateQueries({ queryKey: documentsKey, exact: true })
+		},
+	})
+
+	return {
+		rename: (title: string) => renamed.mutate(title),
+		failure: failureText("That name didn't save.", renamed.error),
+	}
 }
 
 export function useChooseScan(id: string) {

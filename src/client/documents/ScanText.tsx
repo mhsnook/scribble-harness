@@ -1,7 +1,7 @@
 import { type DocumentScan, ENGINES } from '../../shared/document'
 import { Notice } from '../components/Notice'
 
-/** A scan's text as both readers show it, or why it has none. */
+/** A scan's text as both screens show it, or why it has none. */
 export function ScanText({ scan }: { scan: DocumentScan }) {
 	if (scan.text === '') return <EmptyScan scan={scan} />
 

@@ -22,6 +22,25 @@ export function pageState(page: DocumentPage, marks: ScanState): PageStateName {
 	return page.hasImage ? 'unscanned' : 'missing'
 }
 
+/** A page the room is about to scan or is scanning now. The read screen shows
+ * a dot for these states and no other. */
+export const inFlight = (state: PageStateName) =>
+	state === 'waiting' || state === 'scanning'
+
+/** The pages the read screen shows, each with its place: a page with text, and
+ * a page waiting or scanning, so the writer sees it coming. */
+export function readablePages(
+	pages: readonly DocumentPage[],
+	marks: ScanState,
+): { page: DocumentPage; place: number; state: PageStateName }[] {
+	return pages.flatMap((page, index) => {
+		const state = pageState(page, marks)
+		return page.scans.length > 0 || inFlight(state)
+			? [{ page, place: index + 1, state }]
+			: []
+	})
+}
+
 /** A page's state as a dot, in the page list and beside a reading-view marker. */
 export function PageState({ state }: { state: PageStateName }) {
 	const { label, dot } = pageStates[state]

@@ -107,7 +107,7 @@ describe('the page marker', () => {
 	})
 
 	it('numbers a page with no name', () => {
-		expect(pageMarker(3, null)).toBe('p. 3')
+		expect(pageMarker(3, null)).toBe('3')
 	})
 })
 

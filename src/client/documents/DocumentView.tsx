@@ -15,8 +15,8 @@ import {
 	verticalListSortingStrategy,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { GripVertical, Sparkles } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, GripVertical } from 'lucide-react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import {
 	costPer100Pages,
@@ -30,7 +30,7 @@ import {
 	scanEngineSchema,
 	shownScan,
 } from '../../shared/document'
-import { Button } from '../components/Button'
+import { Button, ButtonGroup } from '../components/Button'
 import { Chip } from '../components/Chip'
 import { Dialog } from '../components/Dialog'
 import { EmptySlot } from '../components/Field'
@@ -213,9 +213,13 @@ export function DocumentView({
 								</Button>
 							</>
 						)}
-						<EnginePicker engine={engine} measured={pages} onPick={setEngine} />
 						{selected.size > 0 ? (
-							<Button onClick={scanSelected} size="sm" variant="accent">
+							<Button
+								onClick={scanSelected}
+								size="sm"
+								title={`Scan with ${ENGINES[engine].label}`}
+								variant="accent"
+							>
 								scan {selected.size} selected
 							</Button>
 						) : (
@@ -223,6 +227,7 @@ export function DocumentView({
 								disabled={unscanned.length === 0}
 								onClick={() => scans.add(unscanned, engine)}
 								size="sm"
+								title={`Scan with ${ENGINES[engine].label}`}
 								variant="accent"
 							>
 								scan {unscanned.length} unscanned
@@ -264,6 +269,8 @@ export function DocumentView({
 									}
 									onChoose={(scanId) => onChoose(current.page, scanId)}
 									onDeletePage={() => setDeletingPage(true)}
+									measured={pages}
+									onEngine={setEngine}
 									onName={(label) => onName(current.page, label)}
 									onScan={() => scans.add([current.page], engine)}
 									page={current}
@@ -550,8 +557,10 @@ function PageText({
 	page,
 	place,
 	engine,
+	measured,
 	scanning,
 	failure,
+	onEngine,
 	onScan,
 	onChoose,
 	onDeletePage,
@@ -560,6 +569,9 @@ function PageText({
 	page: DocumentPage
 	place: number
 	engine: ScanEngine
+	/** Every page, for the cost each model has measured on this document. */
+	measured: readonly DocumentPage[]
+	onEngine: (engine: ScanEngine) => void
 	scanning: boolean
 	failure: string | null
 	onScan: () => void
@@ -602,13 +614,19 @@ function PageText({
 					<Button className="ml-auto" onClick={onDeletePage} size="sm" variant="quiet">
 						delete page
 					</Button>
-					<Button disabled={!page.hasImage || scanning} onClick={onScan} size="sm">
+					<ScanButton
+						disabled={!page.hasImage || scanning}
+						engine={engine}
+						measured={measured}
+						onPick={onEngine}
+						onScan={onScan}
+					>
 						{scanning
 							? 'scanning…'
 							: page.scans.length === 0
 								? `scan with ${ENGINES[engine].label}`
 								: `scan again with ${ENGINES[engine].label}`}
-					</Button>
+					</ScanButton>
 				</div>
 				{page.scans.length < 2 ? null : (
 					<div className="flex flex-wrap items-center gap-1.5">
@@ -667,14 +685,22 @@ function ScanMeta({ scan }: { scan: DocumentScan }) {
 	)
 }
 
-function EnginePicker({
+/** The page's scan button, joined to the menu that picks the model it scans
+ * with. The pick also sets the model the title bar's batch scans use. */
+function ScanButton({
 	engine,
 	measured,
+	disabled,
 	onPick,
+	onScan,
+	children,
 }: {
 	engine: ScanEngine
 	measured: readonly DocumentPage[]
+	disabled: boolean
 	onPick: (engine: ScanEngine) => void
+	onScan: () => void
+	children: ReactNode
 }) {
 	const [open, setOpen] = useState(false)
 	const held = useRef<HTMLDivElement>(null)
@@ -702,20 +728,21 @@ function EnginePicker({
 
 	return (
 		<div className="relative" ref={held}>
-			<button
-				aria-expanded={open}
-				aria-label="Use a fancier model"
-				className={cx(
-					'flex h-6 items-center gap-1 rounded-full px-1.5 text-12 transition-colors',
-					engine === DEFAULT_ENGINE ? 'text-faint hover:text-ink' : 'bg-hush text-ink',
-				)}
-				onClick={() => setOpen((was) => !was)}
-				title="Use a fancier model"
-				type="button"
-			>
-				<Sparkles aria-hidden className="size-3.5" />
-				{engine === DEFAULT_ENGINE ? null : ENGINES[engine].label}
-			</button>
+			<ButtonGroup label="Scan this page">
+				<Button disabled={disabled} onClick={onScan} size="sm">
+					{children}
+				</Button>
+				<Button
+					aria-expanded={open}
+					aria-label="Choose the scan model"
+					className="px-1.5"
+					onClick={() => setOpen((was) => !was)}
+					size="sm"
+					title="Choose the scan model"
+				>
+					<ChevronDown aria-hidden className="size-3.5" />
+				</Button>
+			</ButtonGroup>
 			{open ? (
 				<ul className="absolute top-full right-0 z-10 mt-1 w-72 rounded-md border border-edge bg-surface p-1 shadow-frame">
 					{scanEngineSchema.options.map((option) => {

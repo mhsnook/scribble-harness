@@ -2,8 +2,8 @@ import { Link } from '@tanstack/react-router'
 
 import { buttonClass, ButtonGroup } from '../components/Button'
 
-/** Switches a document between the page-by-page reader and the full text. Both
- * links carry `?page=` over, so the other reader opens where the writer is. */
+/** Switches a document between reading its text and editing its pages. Both
+ * links carry `?page=` over, so the other screen opens where the writer is. */
 export function ViewToggle() {
 	const shared = {
 		from: '/documents/$documentId',
@@ -15,12 +15,12 @@ export function ViewToggle() {
 	} as const
 
 	return (
-		<ButtonGroup label="How to read the document">
-			<Link to="/documents/$documentId" {...shared}>
-				page by page
-			</Link>
+		<ButtonGroup label="Read or edit the document">
 			<Link to="/documents/$documentId/read" {...shared}>
-				full text
+				read
+			</Link>
+			<Link to="/documents/$documentId" {...shared}>
+				edit
 			</Link>
 		</ButtonGroup>
 	)

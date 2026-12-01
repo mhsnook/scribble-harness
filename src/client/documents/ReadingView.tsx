@@ -7,12 +7,11 @@ import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
 import { EmptySlot } from '../components/Field'
 import { FrameBody } from '../components/Frame'
-import { Notice } from '../components/Notice'
 import { BackLink, TitleBar } from '../components/TitleBar'
 import { cx } from '../lib/cx'
 import { PagePicture } from './PagePicture'
 import { pageMarker, scannedSubtitle } from './pages'
-import { PageState, type PageStateName, pageState } from './PageState'
+import { inFlight, PageState, type PageStateName, readablePages } from './PageState'
 import { ScanText } from './ScanText'
 import type { ScanState } from './sync'
 import { ViewToggle } from './ViewToggle'
@@ -20,6 +19,9 @@ import { ViewToggle } from './ViewToggle'
 /** One document as a single text: an index of its pages on the left, every
  * page's shown scan in reading order in the middle, and the image of the page
  * in view on the right.
+ *
+ * The index and the text both leave out a page with no text yet, unless it is
+ * waiting or scanning, because scanning and its failures are edit's business.
  *
  * Every page's text stays in the DOM, because the browser's own find is the
  * search here, and it cannot reach a page that a virtualized list has not
@@ -55,15 +57,21 @@ export function ReadingView({
 	// The panel follows `place`, which settles after scrolling stops, so a fast
 	// scroll does not fetch the image of every page it passes.
 	const pictured = pages[place - 1]
+	const shown = readablePages(pages, scans)
 
 	const scrollTo = (to: number) =>
 		scroller.current
 			?.querySelector(`[data-place="${to}"]`)
 			?.scrollIntoView({ block: 'start' })
 
-	useLayoutEffect(() => {
-		if (openAt > 1) scrollTo(openAt)
-	}, [openAt])
+	// Opens at the first shown page at or after `?page=`, because the page it
+	// names may have no text and so no section.
+	const scrollToOpen = useEffectEvent(() => {
+		const target = shown.find((one) => one.place >= openAt) ?? shown.at(-1)
+		if (target !== undefined && target !== shown[0]) scrollTo(target.place)
+	})
+
+	useLayoutEffect(() => scrollToOpen(), [openAt])
 
 	// The page in view is the one whose section covers the top 1% of the scroll
 	// box. Sections touch, with no gap between them, so the line always falls in
@@ -125,7 +133,9 @@ export function ReadingView({
 				}
 			/>
 			<FrameBody row>
-				<PageIndex current={inView} onPick={scrollTo} pages={pages} scans={scans} />
+				{shown.length === 0 ? null : (
+					<PageIndex current={inView} onPick={scrollTo} shown={shown} />
+				)}
 				{/* A size container, so a page section can be sized against the scroll
 				    box in `cqh`. */}
 				<div
@@ -133,17 +143,22 @@ export function ReadingView({
 					ref={scroller}
 				>
 					<article className="mx-auto flex max-w-[44rem] flex-col px-6 pt-8">
-						{pages.map((page, index) => (
-							<ReadingPage
-								documentId={document.id}
-								failure={scans.failures.get(page.page) ?? null}
-								key={page.page}
-								onEnlarge={setEnlarged}
-								page={page}
-								place={index + 1}
-								state={pageState(page, scans)}
-							/>
-						))}
+						{shown.length === 0 ? (
+							<EmptySlot className="min-h-[5rem]">
+								No page has text yet — scan pages under edit and their text appears here
+							</EmptySlot>
+						) : (
+							shown.map(({ page, place, state }) => (
+								<ReadingPage
+									documentId={document.id}
+									key={page.page}
+									onEnlarge={setEnlarged}
+									page={page}
+									place={place}
+									state={state}
+								/>
+							))
+						)}
 					</article>
 				</div>
 				{showImage && pictured !== undefined ? (
@@ -204,13 +219,11 @@ function saveShowImage(shown: boolean): void {
 /** Every page by its marker and state, with the page in view marked. Picking a
  * page scrolls the text to it. */
 function PageIndex({
-	pages,
-	scans,
+	shown,
 	current,
 	onPick,
 }: {
-	pages: readonly DocumentPage[]
-	scans: ScanState
+	shown: ReturnType<typeof readablePages>
 	current: number
 	onPick: (place: number) => void
 }) {
@@ -220,14 +233,14 @@ function PageIndex({
 			className="flex w-40 shrink-0 flex-col border-r border-edge bg-sunk"
 		>
 			<ol className="min-h-0 flex-1 overflow-y-auto py-1">
-				{pages.map((page, index) => (
+				{shown.map(({ page, place, state }) => (
 					<PageIndexRow
-						current={index + 1 === current}
+						current={place === current}
 						key={page.page}
 						label={page.label}
 						onPick={onPick}
-						place={index + 1}
-						state={pageState(page, scans)}
+						place={place}
+						state={state}
 					/>
 				))}
 			</ol>
@@ -266,7 +279,7 @@ function PageIndexRow({
 				type="button"
 			>
 				<span className="truncate">{pageMarker(place, label)}</span>
-				<PageState state={state} />
+				{inFlight(state) ? <PageState state={state} /> : null}
 			</button>
 		</li>
 	)
@@ -294,7 +307,7 @@ function EnlargedPage({
 						search={{ page: place }}
 						to="/documents/$documentId"
 					>
-						open page by page
+						edit this page
 					</Link>
 					<Button onClick={onClose} size="sm">
 						close
@@ -318,41 +331,21 @@ function EnlargedPage({
 	)
 }
 
-/** What a page with no text to show says in its place, by its state. A scanned
- * page shows its text, and a failed one shows why. */
-const emptyStates: Partial<Record<PageStateName, string>> = {
-	missing: 'This page has no image yet.',
-	unscanned: 'Not scanned yet.',
-	waiting: 'Waiting to be scanned.',
-	scanning: 'Scanning this page…',
-}
-
-/** What the marker of a page that already shows text says while the page is
- * scanned again. */
-const againStates: Partial<Record<PageStateName, string>> = {
-	waiting: 'waiting to scan again',
-	scanning: 'scanning again',
-}
-
 function ReadingPage({
 	documentId,
 	page,
 	place,
 	state,
-	failure,
 	onEnlarge,
 }: {
 	documentId: string
 	page: DocumentPage
 	place: number
 	state: PageStateName
-	failure: string | null
 	/** Opens a page's image in the dialog, by key. */
 	onEnlarge: (key: number) => void
 }) {
 	const shown = shownScan(page)
-	const again = shown === undefined ? undefined : againStates[state]
-	const empty = emptyStates[state]
 
 	return (
 		<section
@@ -367,13 +360,12 @@ function ReadingPage({
 					className="label-meta truncate text-muted underline decoration-transparent underline-offset-[3px] hover:text-ink hover:decoration-edge"
 					params={{ documentId }}
 					search={{ page: place }}
-					title={`Open page ${place} in the page-by-page reader`}
+					title={`Edit page ${place}`}
 					to="/documents/$documentId"
 				>
 					{pageMarker(place, page.label)}
 				</Link>
-				<PageState state={state} />
-				{again === undefined ? null : <span className="label-meta">{again}</span>}
+				{inFlight(state) ? <PageState state={state} /> : null}
 				{page.hasImage ? (
 					<button
 						aria-label={`Enlarge the image of page ${place}`}
@@ -386,12 +378,7 @@ function ReadingPage({
 					</button>
 				) : null}
 			</header>
-			{failure === null ? null : <Notice>{failure}</Notice>}
-			{shown !== undefined ? (
-				<ScanText scan={shown} />
-			) : empty === undefined ? null : (
-				<EmptySlot className="min-h-[4rem]">{empty}</EmptySlot>
-			)}
+			{shown === undefined ? null : <ScanText scan={shown} />}
 		</section>
 	)
 }

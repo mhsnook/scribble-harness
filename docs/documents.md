@@ -73,12 +73,12 @@ A page has two numbers and an optional name:
   the room's `next_page` counter, so a page never changes key and a deleted page's key is
   never handed out again. The image route tells browsers to cache a page's image by its key
   forever, so a reused key would show the deleted image.
-- **Its place** is where it sits in reading order, counted from 1. The reader, the page
+- **Its place** is where it sits in reading order, counted from 1. Both screens, the page
   list, and the `?page=` search param all use places. `position` is a REAL, so a page moves
   or new pages arrive between two others without renumbering the rest, and deleting a page
   leaves a gap that nothing reads.
 - **Its name** (`label`) is the writer's, such as "diagrams". The page list shows
-  "3. diagrams" for a named page and "p. 3" otherwise.
+  "3. diagrams" for a named page and "3" otherwise.
 
 Every route takes keys. A move names the page and the page it now follows
 (`POST /api/documents/:id/move`), and adding pages names the page they follow
@@ -123,11 +123,11 @@ ceiling is set high, at Moondream's documented maximum of 28,672 tokens and at 3
 others.
 
 Each scan records what the model reported: tokens in and out, the reasoning tokens among the
-output, and why the model stopped (`finish_reason`). When a scan comes back empty, the reader
+output, and why the model stopped (`finish_reason`). When a scan comes back empty, the scan text
 says why: a model that stopped at its token ceiling "ran out of room"; one that stopped on its
 own "found no text", and a sharper or larger image may help.
 
-When a scan fails, the reader shows a fixed sentence and the room logs the reason. The reason
+When a scan fails, the edit screen shows a fixed sentence and the room logs the reason. The reason
 stays off the screen, because a binding error can carry a redirect chain with sign-in tokens
 in it.
 
@@ -140,7 +140,8 @@ model ids are in `src/server/llm/vision.ts`:
 | Moondream 3.1 | `@cf/moondream/moondream3.1-9B-A2B` | $0.30 / $1.00                |
 | Kimi K2.6     | `@cf/moonshotai/kimi-k2.6`          | $0.95 / $4.00                |
 
-The engine picker shows a cost per 100 pages, averaged from this document's measured scans,
+The writer picks the engine from the arrow joined to a page's scan button, and the pick also
+sets the engine the title bar's batch scans use. The menu shows a cost per 100 pages, averaged from this document's measured scans,
 or from a guess of 2,000 tokens in and 800 out when an engine has none.
 
 ## Choosing a scan
@@ -152,24 +153,29 @@ saves the choice, and the page's name.
 A writer-edited or model-cleaned version of a page would be one more `scan` row with its own
 `engine` value, so the chooser and the shown-scan rule would need no change.
 
-## Reading the whole text
+## Read and edit
+
+A document has two screens. **read** is for reading the text. **edit** is for working on the
+document: scanning, ordering, naming, adding and deleting pages.
 
 `/documents/:id/read` shows every page's shown scan in reading order, one scrollable page,
-each page after its marker ("3. diagrams", or "p. 3"). A page with no text says why in its
-place: it has no image, it is not scanned yet, it is waiting or being scanned, or its scan
-failed.
+each page after its marker ("3. diagrams", or "3"). It leaves out a page with no text, in the
+page index and in the text, unless the page is waiting or being scanned, when its marker
+shows with a pulsing dot. Scan failures, and pages with no image or no scan, show only under
+edit. `readablePages` in `src/client/documents/PageState.tsx` decides which pages the read
+screen shows.
 
 The page index on the left marks the page in view, and picking a page scrolls the text to
 it. The panel on the right shows the image of the page in view; **page image** in the title
 bar shows or hides it, and the browser remembers the choice. Clicking the panel's image, or
 the image button on a page's marker, opens the image large in a dialog.
 
-The two readers are children of the `/documents/$documentId` route, which reads the index row
+The two screens are children of the `/documents/$documentId` route, which reads the index row
 and opens the room once for both and hands them down through `useOpenDocument`
-(`src/client/documents/open.ts`). The full text has no server route of its own. **page by
-page** and **full text** in the title bar switch between the readers and keep the page the
-writer is on, because both hold it in the parent's `?page=`. The full text writes the page in
-view to `?page=` once scrolling settles.
+(`src/client/documents/open.ts`). The read screen has no server route of its own. **read**
+and **edit** in the title bar switch between the screens and keep the page the writer is on,
+because both hold it in the parent's `?page=`. The read screen writes the page in view to
+`?page=` once scrolling settles, and opens at the first page it shows at or after `?page=`.
 
 The browser's own find searches the whole text, because every page is drawn, including the
 pages scrolled out of view. A list that draws only the pages on screen would hide the rest

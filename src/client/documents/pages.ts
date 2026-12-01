@@ -110,9 +110,9 @@ export function imagesTitle(names: readonly string[], now: number = Date.now()):
 }
 
 /** How the page list and the reading view name a page: "3. diagrams" for a
- * named page, "p. 3" otherwise. */
+ * named page, "3" otherwise. */
 export function pageMarker(place: number, label: string | null): string {
-	return label === null ? `p. ${place}` : `${place}. ${label}`
+	return label === null ? `${place}` : `${place}. ${label}`
 }
 
 /** The title bar's count, from the room's pages rather than the index row,

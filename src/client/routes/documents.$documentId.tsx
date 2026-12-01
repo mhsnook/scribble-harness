@@ -10,10 +10,9 @@ import { documentEntryQuery } from '../documents/useDocuments'
 
 /** One document — `docs/documents.md`. Its name comes from the index; its
  * pages, scans and scan jobs come live from its Document Room. This route
- * reads both once for its two readers: page by page at `/documents/:id`, and
- * the full text at `/documents/:id/read`. The page the writer is on lives in
- * `?page=`, so a reload, a shared link, or a switch between the readers keeps
- * it. */
+ * reads both once for its two screens: edit at `/documents/:id`, and read at
+ * `/documents/:id/read`. The page the writer is on lives in `?page=`, so a
+ * reload, a shared link, or a switch between the screens keeps it. */
 export const Route = createFileRoute('/documents/$documentId')({
 	component: DocumentRoute,
 	validateSearch: z.object({

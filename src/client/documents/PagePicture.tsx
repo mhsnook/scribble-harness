@@ -1,7 +1,7 @@
 import { cx } from '../lib/cx'
 import { pageImageUrl } from './api'
 
-/** A page's stored image, framed the way both readers show it. */
+/** A page's stored image, framed the way both screens show it. */
 export function PagePicture({
 	documentId,
 	pageKey,

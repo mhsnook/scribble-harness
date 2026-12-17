@@ -140,20 +140,17 @@ function Opened({
 	// Held by the caller only when it also hears the toggles; otherwise `views`
 	// is where the screen opens.
 	const views = onViews !== undefined && heldViews !== undefined ? heldViews : ownViews
-	const toggle = (view: RevisionView) => {
-		const next = nextViews(views, view)
+	const setViews = (next: RevisionView[]) => {
 		setOwnViews(next)
 		onViews?.(next)
 	}
+	const toggle = (view: RevisionView) => setViews(nextViews(views, view))
 	// Opens what suits the state a ruling moved the Revision to: writing closes on
 	// submit, because the Panel would hold only the sentence saying why. Skipped
 	// once the screen has gone, because the person has moved on.
 	const mounted = useMounted()
 	const openFor = (state: Revision['state']) => {
-		if (!mounted()) return
-		const next = firstViews({ ...revision, state })
-		setOwnViews(next)
-		onViews?.(next)
+		if (mounted()) setViews(firstViews({ ...revision, state }))
 	}
 
 	const [picks, setPicks] = useState<Picks>({})

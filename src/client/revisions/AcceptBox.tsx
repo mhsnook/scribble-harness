@@ -15,6 +15,7 @@ import type { AcceptPreview } from '../../shared/revisions-rpc'
 import type { Conflict, Picks, Side } from '../../shared/version'
 import { Button } from '../components/Button'
 import { Loading } from '../components/Loading'
+import { MetaLabel } from '../components/MetaLabel'
 import { Notice } from '../components/Notice'
 import { cx } from '../lib/cx'
 import { dateAndTime } from '../lib/when'
@@ -72,7 +73,7 @@ export function AcceptBox({
 		>
 			{revision.state === 'accepted' ? (
 				<p className="text-13 text-ink">
-					{`Accepted by ${revision.decidedBy ?? 'someone'}, ${dateAndTime(revision.decidedAt ?? revision.updatedAt)}. `}
+					{`Accepted by ${ruledBy(revision)}. `}
 					{revision.mergedOid === null
 						? null
 						: `Accepting wrote ${versionName(revision.mergedOid)} of the Draft.`}
@@ -82,7 +83,7 @@ export function AcceptBox({
 			{revision.state === 'declined' ? (
 				<>
 					<p className="text-13 text-ink">
-						{`Declined by ${revision.decidedBy ?? 'someone'}, ${dateAndTime(revision.decidedAt ?? revision.updatedAt)}. The Draft did not change.`}
+						{`Declined by ${ruledBy(revision)}. The Draft did not change.`}
 					</p>
 					<div className="flex flex-wrap gap-1.5">
 						<GuardedButton
@@ -109,13 +110,7 @@ export function AcceptBox({
 							refused={cannotSubmit(revision) ?? submitHold}
 							write={actions.submit}
 						/>
-						<GuardedButton
-							failure="The Revision was not declined."
-							label="decline"
-							quiet
-							refused={cannotDecline(revision)}
-							write={actions.decline}
-						/>
+						<DeclineButton actions={actions} revision={revision} />
 					</div>
 				</>
 			) : null}
@@ -163,7 +158,7 @@ function Submitted({
 				<p className="text-13 text-ink">Nothing stops Accepting this Revision.</p>
 			) : (
 				<div className="flex flex-col gap-1">
-					<p className="label-meta">{`Before it can be Accepted · ${blockers.length}`}</p>
+					<MetaLabel count={blockers.length}>Before it can be Accepted</MetaLabel>
 					<ul
 						className="flex list-disc flex-col gap-1 pl-4 text-13 text-ink"
 						id={blockersId}
@@ -227,15 +222,32 @@ function Submitted({
 					refused={cannotWithdraw(revision)}
 					write={actions.withdraw}
 				/>
-				<GuardedButton
-					failure="The Revision was not declined."
-					label="decline"
-					quiet
-					refused={cannotDecline(revision)}
-					write={actions.decline}
-				/>
+				<DeclineButton actions={actions} revision={revision} />
 			</div>
 		</>
+	)
+}
+
+/** Who ruled on a Revision, and when: "Priya, 17 dec, 10:59". */
+function ruledBy(revision: Revision): string {
+	return `${revision.decidedBy ?? 'someone'}, ${dateAndTime(revision.decidedAt ?? revision.updatedAt)}`
+}
+
+function DeclineButton({
+	revision,
+	actions,
+}: {
+	revision: Revision
+	actions: RulingActions
+}) {
+	return (
+		<GuardedButton
+			failure="The Revision was not declined."
+			label="decline"
+			quiet
+			refused={cannotDecline(revision)}
+			write={actions.decline}
+		/>
 	)
 }
 

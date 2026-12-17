@@ -59,16 +59,7 @@ export function RevisionList({ articleId, revisions, numbers }: RevisionListProp
 		held.length === 0 ? null : (
 			<section aria-label={label} className="flex flex-col gap-1">
 				<MetaLabel count={held.length}>{label}</MetaLabel>
-				<ul className="flex flex-col">
-					{held.map((revision) => (
-						<RevisionRow
-							key={revision.id}
-							articleId={articleId}
-							numbers={numbers}
-							revision={revision}
-						/>
-					))}
-				</ul>
+				<Rows articleId={articleId} numbers={numbers} revisions={held} />
 			</section>
 		)
 
@@ -93,20 +84,34 @@ export function RevisionList({ articleId, revisions, numbers }: RevisionListProp
 						{`Accepted and Declined · ${decided.length}`}
 					</button>
 					{showDecided ? (
-						<ul className="flex flex-col">
-							{decided.map((revision) => (
-								<RevisionRow
-									key={revision.id}
-									articleId={articleId}
-									numbers={numbers}
-									revision={revision}
-								/>
-							))}
-						</ul>
+						<Rows articleId={articleId} numbers={numbers} revisions={decided} />
 					) : null}
 				</section>
 			)}
 		</div>
+	)
+}
+
+function Rows({
+	articleId,
+	revisions,
+	numbers,
+}: {
+	articleId: string
+	revisions: readonly Revision[]
+	numbers: ReadonlyMap<string, number>
+}) {
+	return (
+		<ul className="flex flex-col">
+			{revisions.map((revision) => (
+				<RevisionRow
+					key={revision.id}
+					articleId={articleId}
+					numbers={numbers}
+					revision={revision}
+				/>
+			))}
+		</ul>
 	)
 }
 

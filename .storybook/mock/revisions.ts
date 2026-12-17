@@ -40,6 +40,19 @@ import type { RevisionsSeed } from './revisions-content'
  * so a story shows the pending state the way a real round trip would.
  */
 
+/** The Blocks after a save, in reading order: what the Article Agent's
+ * `saveBlocks` writes, held in memory. */
+export function applyDraftChange(
+	rows: readonly BlockRow[],
+	change: DraftChange,
+): BlockRow[] {
+	const held = new Map(rows.map((row) => [row.id, row]))
+	for (const id of change.removed) held.delete(id)
+	for (const block of change.blocks) held.set(block.id, { ...block })
+
+	return [...held.values()].sort((a, b) => a.ord - b.ord)
+}
+
 export type MemoryRevisionsOptions = {
 	/** How long each call takes, in ms. */
 	delay?: number
@@ -259,16 +272,13 @@ export function memoryRevisions(
 			answer('saveRevisionBlocks', () => {
 				check(cannotWrite(findRevision(revisionId)))
 
-				const rows = new Map(
-					(state.revisionBlocks[revisionId] ?? []).map((row) => [row.id, row]),
-				)
-				for (const id of change.removed) rows.delete(id)
-				for (const block of change.blocks) rows.set(block.id, block)
-
 				set({
 					revisionBlocks: {
 						...state.revisionBlocks,
-						[revisionId]: [...rows.values()].sort((a, b) => a.ord - b.ord),
+						[revisionId]: applyDraftChange(
+							state.revisionBlocks[revisionId] ?? [],
+							change,
+						),
 					},
 				})
 
@@ -494,10 +504,7 @@ export function memoryRevisions(
 		listBlocks: () => Promise.resolve([...state.draft]),
 		openDraft: () => Promise.resolve({ blocks: [...state.draft], landedOids: [] }),
 		saveBlocks: (change) => {
-			const rows = new Map(state.draft.map((row): [string, BlockRow] => [row.id, row]))
-			for (const id of change.removed) rows.delete(id)
-			for (const block of change.blocks) rows.set(block.id, block)
-			set({ draft: [...rows.values()].sort((a, b) => a.ord - b.ord) })
+			set({ draft: applyDraftChange(state.draft, change) })
 
 			return Promise.resolve({
 				savedAt: now(),

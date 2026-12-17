@@ -1,7 +1,7 @@
 import type { BlockJson, BlockRow } from '../../src/shared/draft'
 import type { Reference } from '../../src/shared/plan'
 import type { Comment, Revision, Version } from '../../src/shared/revision'
-import type { Snapshot } from '../../src/shared/version'
+import { type Snapshot, snapshotFromBlocks } from '../../src/shared/version'
 import { draftParagraphs, plan } from './content'
 
 /**
@@ -276,13 +276,10 @@ export function rowsOf(layout: Layout): BlockRow[] {
 }
 
 function snapshotOf(layout: Layout): Snapshot {
-	return {
-		order: layout.map(([id]) => id),
-		blocks: Object.fromEntries(layout.map(([id, wording]) => [id, blocks[wording]])),
-		references: Object.fromEntries(
-			revisionReferences.map((reference) => [reference.id, reference]),
-		),
-	}
+	return snapshotFromBlocks(
+		layout.map(([id, wording], index) => ({ id, ord: index + 1, json: blocks[wording] })),
+		revisionReferences,
+	)
 }
 
 type Saved = { version: Version; layout: Layout }

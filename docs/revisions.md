@@ -127,7 +127,7 @@ Accepting runs in this order, and stops at the first step that fails:
    reads a commit and nothing typed since is lost.
 2. Merge. Refuse if a conflict has no pick, or a Source request is open.
 3. Push the merge commit to `main`.
-4. Write the merged Blocks to the `block` table, keeping every Block id, so a Note
+4. Land the merge on the `block` table as it stands, keeping every Block id, so a Note
    anchored to a paragraph still points at it.
 5. Mark the Revision `accepted`, in one commit with the merge's `version` row, so a
    subscriber that sees the Revision Accepted already holds its merge.
@@ -143,10 +143,20 @@ then runs steps 4 and 5 for that merge. So a retried Accept finds the Revision A
 and writes no second merge.
 
 The Article Agent writes the Draft in step 4, which the client alone does everywhere else
-([`draft.md`](./draft.md)). A Draft Panel open in another tab holds the Blocks from before
-the merge, and its next save writes the paragraphs the writer touched there over the merged
-ones. The Draft is last-write-wins per Block already, so this is the same loss two tabs
-have today, at a moment that is easier to hit. Syncing the Draft as a collection removes it.
+([`draft.md`](./draft.md)). The writer may type while the merge is pushed, because an
+autosave does not wait on git, and a recovered Accept may land an hour after its push. So
+step 4 never replaces the Draft with the merge. It runs a second three-way merge, with the
+Draft the merge was built from as the base, the `block` table as it stands, and the merge.
+Where the writer and the merge both changed a paragraph, the writer's text wins, because it
+is newer and the merged text stays in the merge Version. The Draft then differs from its
+newest Version, which the Versions list says.
+
+Step 4 reads and writes the `block` table in one transaction, with no `await` between, and
+writes only the Blocks that changed. A kept Block keeps its `ord`, and an added or moved
+one takes an `ord` between its neighbours', so a Draft Panel open in another tab saves a
+paragraph back into its place. Its next save still writes the paragraphs the writer touched
+there over the merged ones, because the Draft is last-write-wins per Block. Syncing the
+Draft as a collection removes that.
 
 The References in a Revision's Versions are a record and take no part in the merge. A
 Revision cannot add, change, or remove a Reference; the Plan Panel does that, for the whole

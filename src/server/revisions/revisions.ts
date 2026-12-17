@@ -64,6 +64,7 @@ import {
 	snapshotToFiles,
 } from '../../shared/version'
 import { StaleHeadError, type StoredCommit, type VersionStore } from '../versions/store'
+import { draftDelta, landedDraft } from './landing'
 import { cachedFiles, cacheFiles } from './version-cache'
 
 /** What the Article Agent lends this module. */
@@ -394,28 +395,46 @@ export class Revisions implements RevisionsRpc {
 		})
 
 		// Steps 4 and 5.
-		return this.landMerge(revision, merge, merged, author, Date.now())
+		return this.landMerge(revision, merge, reading.draft, merged, author, Date.now())
 	}
 
-	/** Writes the merged Blocks into the Draft and marks the Revision Accepted. Runs
-	 * again whole when `adoptOrphans` finds a merge that a lost call pushed, so both
-	 * writes replace rather than add. */
+	/**
+	 * Lands `merged` on the Draft as it stands and marks the Revision Accepted.
+	 * `base` is the Draft the merge commit was built from. Reading the `block` table
+	 * and writing it share one synchronous transaction, so an autosave cannot land
+	 * between them; one that landed earlier is kept by `landedDraft`.
+	 *
+	 * Runs again whole when `adoptOrphans` finds a merge that a lost call pushed, and
+	 * lands nothing new the second time, because the Draft then already holds it.
+	 */
 	private async landMerge(
 		revision: Revision,
 		merge: Version,
+		base: Snapshot,
 		merged: Snapshot,
 		decidedBy: string,
 		decidedAt: number,
 	): Promise<Revision> {
 		this.host.storage.transactionSync(() => {
-			this.sql.exec(`DELETE FROM block`)
-			for (const block of snapshotToBlocks(merged)) {
+			const live = this.draftRows()
+			const landed = landedDraft(
+				base,
+				snapshotFromBlocks(live, this.host.references()),
+				merged,
+			)
+			const { upserts, removed } = draftDelta(live, landed)
+			for (const id of removed) this.sql.exec(`DELETE FROM block WHERE id = ?`, id)
+			for (const block of upserts) {
 				this.sql.exec(
-					`INSERT INTO block (id, ord, json, updated_at) VALUES (?, ?, ?, ?)`,
+					`INSERT INTO block (id, ord, json, updated_at) VALUES (?, ?, ?, ?)
+					ON CONFLICT (id) DO UPDATE SET
+						ord = excluded.ord,
+						json = excluded.json,
+						updated_at = excluded.updated_at`,
 					block.id,
 					block.ord,
 					JSON.stringify(block.json),
-					decidedAt,
+					Date.now(),
 				)
 			}
 		})
@@ -567,15 +586,22 @@ export class Revisions implements RevisionsRpc {
 		if (orphans.length === 0) return
 
 		const revisionId = branch === MAIN ? null : branch
-		const versions = orphans.map((found): Version => ({
-			oid: found.oid,
-			revisionId,
-			message: found.message.trimEnd(),
-			author: found.author,
-			parentOids: found.parents,
-			acceptedRevisionId: null,
-			createdAt: found.time * 1000,
-		}))
+		// A commit's time is in whole seconds and a row's in milliseconds, so each
+		// adopted row is kept after the row it follows, because the client orders
+		// Versions by `createdAt`.
+		let after = this.findVersion(orphans[0]!.parents[0] ?? '')?.createdAt ?? -Infinity
+		const versions = orphans.map((found): Version => {
+			after = Math.max(found.time * 1000, after + 1)
+			return {
+				oid: found.oid,
+				revisionId,
+				message: found.message.trimEnd(),
+				author: found.author,
+				parentOids: found.parents,
+				acceptedRevisionId: null,
+				createdAt: after,
+			}
+		})
 		const newest = versions.at(-1)!
 
 		if (revisionId !== null) {
@@ -606,6 +632,7 @@ export class Revisions implements RevisionsRpc {
 		await this.landMerge(
 			merged,
 			newest,
+			await this.snapshotOf(newest.parentOids[0]!),
 			await this.snapshotOf(newest.oid),
 			newest.author,
 			newest.createdAt,
@@ -788,9 +815,11 @@ export class Revisions implements RevisionsRpc {
 	}
 
 	private draftSnapshot(): Snapshot {
-		const blocks = this.rows<BlockDbRow>(`SELECT * FROM block ORDER BY ord`).map(toBlock)
+		return snapshotFromBlocks(this.draftRows(), this.host.references())
+	}
 
-		return snapshotFromBlocks(blocks, this.host.references())
+	private draftRows(): BlockRow[] {
+		return this.rows<BlockDbRow>(`SELECT * FROM block ORDER BY ord`).map(toBlock)
 	}
 
 	private revisionBlocks(revisionId: string): BlockRow[] {

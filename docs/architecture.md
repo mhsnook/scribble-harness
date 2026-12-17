@@ -97,9 +97,9 @@ Recorded in [ADR 0001](./adr/0001-phase-1-storage-shape.md).
 5. The client is the Draft's only writer, with one exception: the Article Agent writes the
    merged Blocks into the `block` table when a Revision is Accepted, because the merge reads
    two Versions in git and the Draft as it stands, and only the Article Agent holds all
-   three at once. A Draft Panel open during an Accept holds the Blocks from before it, and
-   its next save writes over the merged ones. That is the Draft's last-write-wins per Block
-   ([`draft.md`](./draft.md)), at a moment that is easier to hit.
+   three at once. It lands the merge as a delta on the Draft as it stands, keeping what the
+   writer typed meanwhile and every `ord`, because the client keeps writing the Draft while
+   an Accept runs ([`revisions.md`](./revisions.md), "Accepting").
 6. The writer does not author an Offer, a Round, or a Note today. This is an observation
    rather than a rule, and it is worth stating because one thing rests on it: `recordOffers`
    runs inside the Article Agent rather than over RPC, since nothing on the client needs to

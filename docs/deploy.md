@@ -40,6 +40,28 @@ about leaving the Gateway unauthenticated is unaffected.
 **No key means no search tool**, and the guide is told to answer from memory
 instead — `src/server/llm/search.ts`.
 
+## Artifacts
+
+**The `scribble` namespace needs no setup.** Artifacts creates a namespace the
+first time a repo is created in it, and `src/server/versions/` creates an
+Article's repo when its first Version is saved.
+
+**The `artifacts` binding in `wrangler.jsonc` keeps `"remote": false`.** It
+applies to `pnpm dev` and the tests only, so the deployed Worker reaches
+deployed Artifacts either way. `true` would make `pnpm dev` with
+`CF_REMOTE_BINDINGS=true` write to the deployed repos.
+
+**The account needs Artifacts enabled.** Artifacts lists `GATE_DENIED` for an
+account where it is not, and every Version save would fail with it. Artifacts
+is on all plans, but the Workers Free plan caps it at 1,000 operations a day,
+32 MB per repo, and 1,000 repos.
+
+**A Version save costs about one operation, and reading a long Version back
+costs about one and a half.** Cloudflare bills a push as one operation, a token
+as a fifth of one, and each read of a commit, tree or file as a hundredth. A
+save is one push and one token. `readFiles` reads every file one at a time, so
+a 150-file Article costs about 155 reads.
+
 ## The local database
 
 `pnpm db:migrate` puts the article index's schema into the local D1;

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 import type { BlockJson } from '../draft'
-import { own, sameJson, type Snapshot } from './snapshot'
+import { canonicalJson, own, type Snapshot } from './snapshot'
 
 /** Accepting's three-way merge — `docs/revisions.md`, "Accepting". */
 
@@ -71,9 +71,15 @@ export function mergeSnapshots(input: MergeInput, picks: Picks = {}): MergeResul
 		const ours = own(draft.blocks, blockId)
 		const theirs = own(revision.blocks, blockId)
 
+		// Each side's Block is made canonical once, and an absent Block stays
+		// undefined, so two absent sides compare equal.
+		const wasText = canonicalOrAbsent(was)
+		const oursText = canonicalOrAbsent(ours)
+		const theirsText = canonicalOrAbsent(theirs)
+
 		let kept: BlockJson | undefined
-		if (sameBlock(ours, theirs) || sameBlock(theirs, was)) kept = ours
-		else if (sameBlock(ours, was)) kept = theirs
+		if (oursText === theirsText || theirsText === wasText) kept = ours
+		else if (oursText === wasText) kept = theirs
 		else {
 			const pick = own(picks, blockId) ?? null
 			conflicts.push({
@@ -111,10 +117,8 @@ export function mergeSnapshots(input: MergeInput, picks: Picks = {}): MergeResul
 	}
 }
 
-function sameBlock(left: BlockJson | undefined, right: BlockJson | undefined): boolean {
-	if (left === undefined || right === undefined) return left === right
-
-	return sameJson(left, right)
+function canonicalOrAbsent(json: BlockJson | undefined): string | undefined {
+	return json === undefined ? undefined : canonicalJson(json)
 }
 
 /** Every Block id any side holds, the Draft's first, so the Conflicts come out in a

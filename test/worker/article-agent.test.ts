@@ -150,6 +150,7 @@ describe('Offers in the Article Agent', () => {
 			'editRevision',
 			'listBlocks',
 			'listRevisionBlocks',
+			'openDraft',
 			'previewAccept',
 			'readDraft',
 			'readVersion',

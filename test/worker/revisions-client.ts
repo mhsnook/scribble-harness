@@ -4,7 +4,7 @@ import { versionStore } from '../../src/server/versions/store'
 import type { BlockRow, DraftSaved } from '../../src/shared/draft'
 import type { Plan } from '../../src/shared/plan'
 import type { Comment, Revision, Version } from '../../src/shared/revision'
-import type { AcceptPreview } from '../../src/shared/revisions-rpc'
+import type { AcceptPreview, OpenedDraft } from '../../src/shared/revisions-rpc'
 import type { Snapshot } from '../../src/shared/version'
 import { makePlan, makeReference } from '../shared/plan-fixtures'
 import { openAgentSocket } from './agent-socket'
@@ -57,6 +57,7 @@ export async function openArticle(name = `revisions-${crypto.randomUUID()}`) {
 			call<Version>('saveVersion', { message, author }),
 		readVersion: (oid: string) => call<Snapshot>('readVersion', oid),
 		readDraft: () => call<Snapshot>('readDraft'),
+		openDraft: () => call<OpenedDraft>('openDraft'),
 
 		startRevision: (title = 'Tighten the opening', author = 'Ben') =>
 			call<Revision>('startRevision', { title, author }),

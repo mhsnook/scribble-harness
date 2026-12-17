@@ -61,7 +61,7 @@ import {
 	type WrittenNote,
 } from '../shared/review'
 import type { Comment, Revision, Version } from '../shared/revision'
-import type { AcceptPreview, RevisionsRpc } from '../shared/revisions-rpc'
+import type { AcceptPreview, OpenedDraft, RevisionsRpc } from '../shared/revisions-rpc'
 import {
 	fromOffer,
 	type NoteRow,
@@ -889,6 +889,11 @@ export class ArticleAgent extends AIChatAgent<Env, Plan> implements RevisionsRpc
 	@callable()
 	readVersion(oid: unknown): Promise<Snapshot> {
 		return this.revisions.readVersion(oid)
+	}
+
+	@callable()
+	openDraft(): Promise<OpenedDraft> {
+		return this.revisions.openDraft()
 	}
 
 	@callable()

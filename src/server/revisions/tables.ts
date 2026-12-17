@@ -73,6 +73,16 @@ export function createRevisionTables(sql: SqlStorage): void {
 		)
 	`)
 
+	// One row per Accept whose merge is written into the `block` table, recorded in
+	// the transaction that writes it, so a reader of `block` can tell which Accepts
+	// its Blocks include.
+	sql.exec(`
+		CREATE TABLE IF NOT EXISTS landed_merge (
+			oid TEXT PRIMARY KEY,
+			landed_at INTEGER NOT NULL
+		)
+	`)
+
 	// The files of a Version the Article Agent has written or read, so that
 	// reading it again costs no Artifacts call. See `version-cache.ts`.
 	sql.exec(`

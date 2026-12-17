@@ -29,6 +29,9 @@ export interface RevisionsRpc {
 	/** The Draft as it stands, built as `saveVersion` builds a Version of it: the
 	 * `block` table and the Plan's current References. */
 	readDraft(): Promise<Snapshot>
+	/** The Draft's Blocks with the Accepts already written into them, read in one
+	 * step, so a Draft Panel can tell whether the Blocks it holds include an Accept. */
+	openDraft(): Promise<OpenedDraft>
 
 	/** Start a Revision from the Draft's newest Version, saving one first if the Draft
 	 * has none or has changed since. */
@@ -55,6 +58,10 @@ export interface RevisionsRpc {
 	reopenComment(id: string): Promise<Comment>
 	answerSourceRequest(id: string, request: AnswerSourceRequest): Promise<Comment>
 }
+
+/** What `openDraft` answers. `blocks` are in reading order, and `landedOids` holds
+ * the merge Version of every Accept whose Blocks are written into them. */
+export type OpenedDraft = { blocks: BlockRow[]; landedOids: string[] }
 
 /**
  * What `previewAccept` answers. The merge reads the Draft as it stands, which is what

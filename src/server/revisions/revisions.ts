@@ -42,6 +42,7 @@ import {
 import {
 	type AcceptPreview,
 	acceptRevisionRequestSchema,
+	type OpenedDraft,
 	addCommentRequestSchema,
 	answerSourceRequestSchema,
 	declineRevisionRequestSchema,
@@ -144,6 +145,16 @@ export class Revisions implements RevisionsRpc {
 
 	async readDraft(): Promise<Snapshot> {
 		return this.draftSnapshot()
+	}
+
+	/** Synchronous inside, so no landing can fall between the two reads. */
+	async openDraft(): Promise<OpenedDraft> {
+		return {
+			blocks: this.draftRows(),
+			landedOids: this.rows<{ oid: string }>(`SELECT oid FROM landed_merge`).map(
+				(row) => row.oid,
+			),
+		}
 	}
 
 	// Revisions
@@ -437,6 +448,11 @@ export class Revisions implements RevisionsRpc {
 					Date.now(),
 				)
 			}
+			this.sql.exec(
+				`INSERT OR IGNORE INTO landed_merge (oid, landed_at) VALUES (?, ?)`,
+				merge.oid,
+				Date.now(),
+			)
 		})
 
 		const accepted: Revision = {

@@ -15,6 +15,7 @@ export function createRevisionTables(sql: SqlStorage): void {
 			message TEXT NOT NULL,
 			author TEXT NOT NULL,
 			parent_oids TEXT NOT NULL,
+			accepted_revision_id TEXT,
 			created_at INTEGER NOT NULL
 		)
 	`)

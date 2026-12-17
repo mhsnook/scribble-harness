@@ -139,6 +139,12 @@ describe('a failure after the merge is pushed', { timeout: 60_000 }, () => {
 
 		expect(accepted).toMatchObject({ state: 'accepted', mergedOid: pushed })
 		expect(await article.git.head('main')).toBe(pushed)
+		// The merge found at the head still names the Revision it Accepted.
+		const [adopted] = await article.rows<{ accepted_revision_id: string | null }>(
+			'SELECT accepted_revision_id FROM version WHERE oid = ?',
+			pushed!,
+		)
+		expect(adopted?.accepted_revision_id).toBe(revision.id)
 		expect(await mainHistory(article)).toEqual([[first.oid, head.oid], []])
 		expect(await article.draftTexts()).toEqual(['One.', 'Two, tightened.'])
 	})

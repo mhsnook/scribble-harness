@@ -151,6 +151,7 @@ describe('Offers in the Article Agent', () => {
 			'listBlocks',
 			'listRevisionBlocks',
 			'previewAccept',
+			'readDraft',
 			'readVersion',
 			'reopenComment',
 			'resolveComment',

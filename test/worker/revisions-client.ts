@@ -56,6 +56,7 @@ export async function openArticle(name = `revisions-${crypto.randomUUID()}`) {
 		saveVersion: (message = 'A Version', author = 'Ana') =>
 			call<Version>('saveVersion', { message, author }),
 		readVersion: (oid: string) => call<Snapshot>('readVersion', oid),
+		readDraft: () => call<Snapshot>('readDraft'),
 
 		startRevision: (title = 'Tighten the opening', author = 'Ben') =>
 			call<Revision>('startRevision', { title, author }),

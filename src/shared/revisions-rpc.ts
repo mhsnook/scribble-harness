@@ -26,6 +26,9 @@ export interface RevisionsRpc {
 	/** Save a Version of the Draft on `main`. */
 	saveVersion(request: SaveVersionRequest): Promise<Version>
 	readVersion(oid: string): Promise<Snapshot>
+	/** The Draft as it stands, built as `saveVersion` builds a Version of it: the
+	 * `block` table and the Plan's current References. */
+	readDraft(): Promise<Snapshot>
 
 	/** Start a Revision from the Draft's newest Version, saving one first if the Draft
 	 * has none or has changed since. */

@@ -892,6 +892,11 @@ export class ArticleAgent extends AIChatAgent<Env, Plan> implements RevisionsRpc
 	}
 
 	@callable()
+	readDraft(): Promise<Snapshot> {
+		return this.revisions.readDraft()
+	}
+
+	@callable()
 	startRevision(request: unknown): Promise<Revision> {
 		return this.revisions.startRevision(request)
 	}

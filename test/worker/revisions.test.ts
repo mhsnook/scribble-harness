@@ -92,14 +92,25 @@ describe('the loop, end to end', { timeout: 60_000 }, () => {
 		expect(version.order).toEqual(['b1', 'b2', 'b3'])
 		expect(Object.keys(version.references)).toEqual(['r1', 'r2'])
 
-		const [row] = await article.rows<{ parent_oids: string; revision_id: string | null }>(
-			'SELECT parent_oids, revision_id FROM version WHERE oid = ?',
+		expect(await article.readDraft()).toEqual(version)
+
+		const [row] = await article.rows<{
+			parent_oids: string
+			revision_id: string | null
+			accepted_revision_id: string | null
+		}>(
+			'SELECT parent_oids, revision_id, accepted_revision_id FROM version WHERE oid = ?',
 			accepted.mergedOid!,
 		)
 		expect(row).toEqual({
 			parent_oids: JSON.stringify([first.oid, head.oid]),
 			revision_id: null,
+			accepted_revision_id: started.id,
 		})
+		const named = await article.rows(
+			'SELECT oid FROM version WHERE accepted_revision_id IS NOT NULL',
+		)
+		expect(named).toHaveLength(1)
 	})
 })
 
@@ -162,10 +173,10 @@ describe('the Revision states', { timeout: 60_000 }, () => {
 		expect(declined).toMatchObject({ state: 'declined', decidedBy: 'Ana' })
 		expect(declined.decidedAt).not.toBeNull()
 		await expect(article.saveRevisionBlocks(revision.id, [])).rejects.toThrow(
-			'Revision "Tighten the opening" is Declined. Restore it to keep writing.',
+			'Revision “Tighten the opening” is Declined. Restore it to keep writing.',
 		)
 		await expect(article.decline(revision.id)).rejects.toThrow(
-			'Revision "Tighten the opening" is Declined already.',
+			'Revision “Tighten the opening” is Declined already.',
 		)
 
 		const restored = await article.restore(revision.id)
@@ -191,7 +202,7 @@ describe('the Revision states', { timeout: 60_000 }, () => {
 		expect(next.parentOids).toEqual([revision.headOid])
 
 		await expect(article.withdraw(revision.id)).rejects.toThrow(
-			'Revision "Tighten the opening" is drafting, and only a submitted Revision is withdrawn.',
+			'Revision “Tighten the opening” is drafting, and only a submitted Revision is withdrawn.',
 		)
 	})
 
@@ -220,13 +231,13 @@ describe('every guard reaches the caller as its sentence', { timeout: 60_000 }, 
 		const revision = await article.startRevision()
 
 		await expect(article.submit(revision.id)).rejects.toThrow(
-			'Revision "Tighten the opening" has no Version yet. Save a Version before submitting it.',
+			'Revision “Tighten the opening” has no Version yet. Save a Version before submitting it.',
 		)
 		await expect(article.accept(revision.id)).rejects.toThrow(
-			'Revision "Tighten the opening" is drafting, and only a submitted Revision is Accepted.',
+			'Revision “Tighten the opening” is drafting, and only a submitted Revision is Accepted.',
 		)
 		await expect(article.restore(revision.id)).rejects.toThrow(
-			'Revision "Tighten the opening" is drafting, and only a Declined Revision is restored.',
+			'Revision “Tighten the opening” is drafting, and only a Declined Revision is restored.',
 		)
 
 		await article.saveRevisionBlocks(revision.id, [paragraph('b1', 1, 'One, revised.')])
@@ -235,19 +246,19 @@ describe('every guard reaches the caller as its sentence', { timeout: 60_000 }, 
 		await expect(
 			article.saveRevisionBlocks(revision.id, [paragraph('b1', 1, 'Late.')]),
 		).rejects.toThrow(
-			'Revision "Tighten the opening" is submitted. Withdraw it to keep writing.',
+			'Revision “Tighten the opening” is submitted. Withdraw it to keep writing.',
 		)
 		await expect(article.saveRevisionVersion(revision.id)).rejects.toThrow(
-			'Revision "Tighten the opening" is submitted. Withdraw it to keep writing.',
+			'Revision “Tighten the opening” is submitted. Withdraw it to keep writing.',
 		)
 		await expect(article.submit(revision.id)).rejects.toThrow(
-			'Revision "Tighten the opening" is submitted, and only a Revision being written is submitted.',
+			'Revision “Tighten the opening” is submitted, and only a Revision being written is submitted.',
 		)
 
 		const comment = await article.addComment(revision.id, {})
 		await article.accept(revision.id)
 
-		const final = 'Revision "Tighten the opening" is Accepted, which is final.'
+		const final = 'Revision “Tighten the opening” is Accepted, which is final.'
 		await expect(article.decline(revision.id)).rejects.toThrow(final)
 		await expect(article.editRevision(revision.id, { title: 'New' })).rejects.toThrow(
 			final,
@@ -256,7 +267,7 @@ describe('every guard reaches the caller as its sentence', { timeout: 60_000 }, 
 		await expect(article.addComment(revision.id, {})).rejects.toThrow(final)
 		await expect(article.resolveComment(comment.id)).rejects.toThrow(final)
 		await expect(article.accept(revision.id)).rejects.toThrow(
-			'Revision "Tighten the opening" is accepted, and only a submitted Revision is Accepted.',
+			'Revision “Tighten the opening” is accepted, and only a submitted Revision is Accepted.',
 		)
 	})
 
@@ -343,6 +354,27 @@ describe('every guard reaches the caller as its sentence', { timeout: 60_000 }, 
 	})
 })
 
+describe('the Draft as it stands', { timeout: 60_000 }, () => {
+	it("reads unsaved Blocks and the Plan's References, as a Version of it would hold", async () => {
+		const article = await openArticle()
+		await article.saveBlocks([paragraph('b2', 2, 'Two.'), paragraph('b1', 1, 'One.')])
+
+		const draft = await article.readDraft()
+		expect(draft.order).toEqual(['b1', 'b2'])
+		expect(textOf(draft.blocks.b1!)).toBe('One.')
+		expect(Object.keys(draft.references)).toEqual(['r1', 'r2'])
+
+		const version = await article.saveVersion()
+		expect(await article.readVersion(version.oid)).toEqual(draft)
+	})
+
+	it('is empty for an Article nobody has written in', async () => {
+		const article = await openArticle()
+
+		expect(await article.readDraft()).toMatchObject({ order: [], blocks: {} })
+	})
+})
+
 describe('nothing changed', { timeout: 60_000 }, () => {
 	it('refuses a Version of a Draft that has not changed', async () => {
 		const article = await openArticle()
@@ -363,13 +395,13 @@ describe('nothing changed', { timeout: 60_000 }, () => {
 		const revision = await article.startRevision()
 
 		await expect(article.saveRevisionVersion(revision.id)).rejects.toThrow(
-			'Nothing in Revision "Tighten the opening" has changed since it started. Write in it, then save a Version.',
+			'Nothing in Revision “Tighten the opening” has changed since it started. Write in it, then save a Version.',
 		)
 
 		await article.saveRevisionBlocks(revision.id, [paragraph('b1', 1, 'One, revised.')])
 		await article.saveRevisionVersion(revision.id)
 		await expect(article.saveRevisionVersion(revision.id)).rejects.toThrow(
-			'Nothing in Revision "Tighten the opening" has changed since its newest Version. Write in it, then save a Version.',
+			'Nothing in Revision “Tighten the opening” has changed since its newest Version. Write in it, then save a Version.',
 		)
 	})
 })
@@ -384,7 +416,7 @@ describe('starting a Revision', { timeout: 60_000 }, () => {
 		expect(await article.git.head('main')).toBe(revision.baseOid)
 		const saved = await article.git.readCommit(revision.baseOid)
 		expect(saved).toMatchObject({ parents: [], author: 'Ben' })
-		expect(saved?.message.trim()).toBe('Saved to start Revision "Start"')
+		expect(saved?.message.trim()).toBe('Saved to start Revision “Start”')
 	})
 
 	it('starts from the newest Version when the Draft has not changed since', async () => {

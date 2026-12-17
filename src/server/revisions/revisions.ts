@@ -141,6 +141,10 @@ export class Revisions implements RevisionsRpc {
 		return this.snapshotOf(asked)
 	}
 
+	async readDraft(): Promise<Snapshot> {
+		return this.draftSnapshot()
+	}
+
 	// Revisions
 
 	startRevision(request: unknown): Promise<Revision> {
@@ -149,7 +153,7 @@ export class Revisions implements RevisionsRpc {
 		return this.serial(() =>
 			this.onFreshHead(MAIN, async () => {
 				const base = await this.saveDraft(
-					{ message: `Saved to start Revision "${asked.title}"`, author: asked.author },
+					{ message: `Saved to start Revision “${asked.title}”`, author: asked.author },
 					'skip',
 				)
 
@@ -245,7 +249,7 @@ export class Revisions implements RevisionsRpc {
 				if (sameBlocks(snapshot, await this.snapshotOf(parent))) {
 					const since = revision.headOid === null ? 'it started' : 'its newest Version'
 					throw new Error(
-						`Nothing in Revision "${revision.title}" has changed since ${since}. Write in it, then save a Version.`,
+						`Nothing in Revision “${revision.title}” has changed since ${since}. Write in it, then save a Version.`,
 					)
 				}
 
@@ -360,7 +364,7 @@ export class Revisions implements RevisionsRpc {
 			)
 		}
 		if (!reading.merge.ok || revision.headOid === null) {
-			throw new Error(`Revision "${revision.title}" cannot be merged.`)
+			throw new Error(`Revision “${revision.title}” cannot be merged.`)
 		}
 
 		// Step 1.
@@ -370,7 +374,7 @@ export class Revisions implements RevisionsRpc {
 				branch: MAIN,
 				parents: draftHead === null ? [] : [draftHead.oid],
 				snapshot: reading.draft,
-				message: `Saved before Accepting Revision "${revision.title}"`,
+				message: `Saved before Accepting Revision “${revision.title}”`,
 				author,
 				revisionId: null,
 			})
@@ -384,7 +388,7 @@ export class Revisions implements RevisionsRpc {
 			branch: MAIN,
 			parents: [draftHead.oid, revision.headOid],
 			snapshot: merged,
-			message: `Accept Revision "${revision.title}"`,
+			message: `Accept Revision “${revision.title}”`,
 			author,
 			revisionId: null,
 		})
@@ -424,7 +428,10 @@ export class Revisions implements RevisionsRpc {
 			decidedBy,
 			updatedAt: decidedAt,
 		}
-		await this.host.commit([versionBatch(merge), revisionBatch('update', accepted)])
+		await this.host.commit([
+			versionBatch({ ...merge, acceptedRevisionId: revision.id }),
+			revisionBatch('update', accepted),
+		])
 
 		return accepted
 	}
@@ -562,6 +569,7 @@ export class Revisions implements RevisionsRpc {
 			message: found.message.trimEnd(),
 			author: found.author,
 			parentOids: found.parents,
+			acceptedRevisionId: null,
 			createdAt: found.time * 1000,
 		}))
 		const newest = versions.at(-1)!
@@ -668,6 +676,7 @@ export class Revisions implements RevisionsRpc {
 			message: input.message,
 			author: input.author,
 			parentOids: input.parents,
+			acceptedRevisionId: null,
 			createdAt: Date.now(),
 		}
 	}

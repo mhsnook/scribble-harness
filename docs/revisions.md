@@ -38,6 +38,9 @@ Git holds content and history. SQLite holds everything the Team rules on, becaus
 is a guarded row write and a synced row reaches the other person without a reload
 ([`sync.md`](./sync.md)). A `version` row repeats a commit's hash, message, author and time,
 so that the list of Versions is a live query and no screen waits on git to draw it.
+The row of a Version that Accepting wrote names the Revision it merged in
+`accepted_revision_id`, so a screen pairs the two by id rather than by the commit message,
+which a writer may type too.
 
 One Artifacts repo per Article, named `article-<id>` for the Article id and created when the
 first Version is saved. The Draft's Versions are commits on `main`. A Revision's Versions are

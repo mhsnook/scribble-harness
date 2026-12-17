@@ -60,6 +60,8 @@ import {
 	type RoundState,
 	type WrittenNote,
 } from '../shared/review'
+import type { Comment, Revision, Version } from '../shared/revision'
+import type { AcceptPreview, RevisionsRpc } from '../shared/revisions-rpc'
 import {
 	fromOffer,
 	type NoteRow,
@@ -70,12 +72,15 @@ import {
 	toOffer,
 	toRound,
 } from '../shared/sync'
+import type { Snapshot } from '../shared/version'
 import { chatTurn } from './llm/chat-turn'
 import { model } from './llm/model'
 import { reviewTurn } from './llm/review'
 import { anchorFor, type ReviewPack } from './llm/review-pack'
 import { webSearch, type WebSearch } from './llm/search'
+import { Revisions } from './revisions/revisions'
 import { createRevisionTables } from './revisions/tables'
+import { type VersionStore, versionStore } from './versions/store'
 
 /** One Block row as SQLite returns it. `this.sql` asserts the row type rather
  * than checking it, and this class is the table's only writer, so the columns
@@ -104,13 +109,17 @@ export type RecordedOffer = { offer: Offer; duplicate: boolean }
  * and routes a turn to `onChatMessage` below (`docs/chat.md`), because it keeps
  * the transcript in its own SQLite tables that nothing else mirrors.
  */
-export class ArticleAgent extends AIChatAgent<Env, Plan> {
+export class ArticleAgent extends AIChatAgent<Env, Plan> implements RevisionsRpc {
 	initialState = emptyPlan()
 
 	/** The party-db core composed into this Agent — `docs/sync.md`. Built
 	 * on every wake in `onStart`, which partyserver runs before any connect,
 	 * request, or RPC reaches this class — so the `!` holds. */
 	db!: PartyDbCore
+
+	/** Versions, Revisions and Comments (`docs/revisions.md`). Built in `onStart`,
+	 * for the reason `db` gives. */
+	revisions!: Revisions
 
 	/** Runs on every wake, so every statement here has to be idempotent. A new
 	 * table can join this one. A new column cannot go in bare — SQLite has no
@@ -224,6 +233,13 @@ export class ArticleAgent extends AIChatAgent<Env, Plan> {
 			},
 		})
 		await this.db.init()
+
+		this.revisions = new Revisions({
+			storage: this.ctx.storage,
+			commit: (batches) => this.db.commit(batches),
+			store: () => this.versionStore(),
+			references: () => this.state.references,
+		})
 
 		// A Review runs under `waitUntil`, which holds this Agent awake until it
 		// settles — so a `running` row seen at wake is one a crash or deploy cut
@@ -365,6 +381,12 @@ export class ArticleAgent extends AIChatAgent<Env, Plan> {
 	 * script a Review without scripting the Chat. */
 	reviewModel(): LanguageModel {
 		return model(this.env)
+	}
+
+	/** The Article's Versions in Artifacts. Read through this method so a test can
+	 * wrap the store, as `chatModel` lets it replace the model. */
+	versionStore(): VersionStore {
+		return versionStore(this.env.ARTIFACTS, this.name)
 	}
 
 	/**
@@ -854,6 +876,94 @@ export class ArticleAgent extends AIChatAgent<Env, Plan> {
 		if (rows.length === 0) throw missingNote(id)
 
 		return toNote(rows[0])
+	}
+
+	// Versions, Revisions and Comments. Each method hands its unchecked arguments to
+	// `src/server/revisions/`, which parses them.
+
+	@callable()
+	saveVersion(request: unknown): Promise<Version> {
+		return this.revisions.saveVersion(request)
+	}
+
+	@callable()
+	readVersion(oid: unknown): Promise<Snapshot> {
+		return this.revisions.readVersion(oid)
+	}
+
+	@callable()
+	startRevision(request: unknown): Promise<Revision> {
+		return this.revisions.startRevision(request)
+	}
+
+	@callable()
+	editRevision(id: unknown, request: unknown): Promise<Revision> {
+		return this.revisions.editRevision(id, request)
+	}
+
+	@callable()
+	listRevisionBlocks(revisionId: unknown): Promise<BlockRow[]> {
+		return this.revisions.listRevisionBlocks(revisionId)
+	}
+
+	@callable()
+	saveRevisionBlocks(revisionId: unknown, change: unknown): Promise<DraftSaved> {
+		return this.revisions.saveRevisionBlocks(revisionId, change)
+	}
+
+	@callable()
+	saveRevisionVersion(revisionId: unknown, request: unknown): Promise<Version> {
+		return this.revisions.saveRevisionVersion(revisionId, request)
+	}
+
+	@callable()
+	submitRevision(id: unknown): Promise<Revision> {
+		return this.revisions.submitRevision(id)
+	}
+
+	@callable()
+	withdrawRevision(id: unknown): Promise<Revision> {
+		return this.revisions.withdrawRevision(id)
+	}
+
+	@callable()
+	declineRevision(id: unknown, request: unknown): Promise<Revision> {
+		return this.revisions.declineRevision(id, request)
+	}
+
+	@callable()
+	restoreRevision(id: unknown): Promise<Revision> {
+		return this.revisions.restoreRevision(id)
+	}
+
+	@callable()
+	previewAccept(id: unknown): Promise<AcceptPreview> {
+		return this.revisions.previewAccept(id)
+	}
+
+	@callable()
+	acceptRevision(id: unknown, request: unknown): Promise<Revision> {
+		return this.revisions.acceptRevision(id, request)
+	}
+
+	@callable()
+	addComment(revisionId: unknown, request: unknown): Promise<Comment> {
+		return this.revisions.addComment(revisionId, request)
+	}
+
+	@callable()
+	resolveComment(id: unknown, request: unknown): Promise<Comment> {
+		return this.revisions.resolveComment(id, request)
+	}
+
+	@callable()
+	reopenComment(id: unknown): Promise<Comment> {
+		return this.revisions.reopenComment(id)
+	}
+
+	@callable()
+	answerSourceRequest(id: unknown, request: unknown): Promise<Comment> {
+		return this.revisions.answerSourceRequest(id, request)
 	}
 }
 

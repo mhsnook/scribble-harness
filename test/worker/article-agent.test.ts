@@ -141,15 +141,33 @@ describe('Offers in the Article Agent', () => {
 		// writes Offers and the writer never authors one.
 		// `listNotes`, `listRounds` and `listOffers` are off it too — a client
 		// reads all three from its synced collections (`docs/sync.md`), not over RPC.
+		// The rest are `RevisionsRpc`, in full (`docs/revisions.md`).
 		expect(methods.sort()).toEqual([
+			'acceptRevision',
+			'addComment',
+			'answerSourceRequest',
+			'declineRevision',
+			'editRevision',
 			'listBlocks',
+			'listRevisionBlocks',
+			'previewAccept',
+			'readVersion',
+			'reopenComment',
+			'resolveComment',
 			'resolveNote',
 			'restoreNote',
 			'restoreOffer',
+			'restoreRevision',
 			'saveBlocks',
+			'saveRevisionBlocks',
+			'saveRevisionVersion',
+			'saveVersion',
 			'setNoteDisposition',
 			'setOfferDisposition',
 			'startReview',
+			'startRevision',
+			'submitRevision',
+			'withdrawRevision',
 		])
 	})
 

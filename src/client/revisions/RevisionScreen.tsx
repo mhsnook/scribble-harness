@@ -32,6 +32,7 @@ import { RevisionStateChip } from './RevisionStateChip'
 import {
 	type Read,
 	type RevisionsStore,
+	useFocusCount,
 	useRead,
 	useRevisions,
 	useSnapshot,
@@ -157,6 +158,13 @@ function Opened({
 		setOwnViews(next)
 		onViews?.(next)
 	}
+	// Opens what suits the state a ruling moved the Revision to: writing closes on
+	// submit, because the Panel would hold only the sentence saying why.
+	const openFor = (state: Revision['state']) => {
+		const next = firstViews({ ...revision, state })
+		setOwnViews(next)
+		onViews?.(next)
+	}
 
 	const [picks, setPicks] = useState<Picks>({})
 	const [side, setSide] = useState<BaseSide>('author')
@@ -172,12 +180,15 @@ function Opened({
 	const head = useSnapshot(revision.headOid)
 
 	// Read again whenever something Accepting depends on lands: a Version, a
-	// Comment, the Revision's own row.
-	const moment = `${revision.id}:${revision.updatedAt}:${store.versions?.length}:${comments.length}:${comments.filter((one) => one.state === 'open').length}`
+	// Comment, the Revision's own row. The Draft's own typing syncs no row, so a
+	// refused Accept and the window coming back into focus read again too.
+	const [refusals, setRefusals] = useState(0)
+	const focused = useFocusCount()
+	const moment = `${revision.id}:${revision.updatedAt}:${store.versions?.length}:${comments.length}:${comments.filter((one) => one.state === 'open').length}:${refusals}:${focused}`
 	const accepting = revision.state !== 'accepted'
 	const draftNow = useRead(
 		accepting ? moment : null,
-		() => store.readDraft(),
+		() => store.actions.readDraft(),
 		'The Draft did not open.',
 	)
 	const preview = useRead(
@@ -206,15 +217,32 @@ function Opened({
 	const draftStore = revisionDraftStore(store, revision.id)
 
 	const ruling: RulingActions = {
-		submit: () => actions.submitRevision(revision.id),
-		withdraw: () => actions.withdrawRevision(revision.id),
+		submit: async () => {
+			await actions.submitRevision(revision.id)
+			openFor('submitted')
+		},
+		withdraw: async () => {
+			await actions.withdrawRevision(revision.id)
+			openFor('drafting')
+		},
 		accept: async (held, author) => {
-			await actions.acceptRevision(revision.id, { picks: held, author })
+			try {
+				await actions.acceptRevision(revision.id, { picks: held, author })
+			} catch (error) {
+				// Refused most often because the Draft moved since the preview, so
+				// the Conflict it names needs a card to pick on.
+				setRefusals((count) => count + 1)
+				throw error
+			}
 			setPicks({})
 		},
 		decline: (author) => actions.declineRevision(revision.id, { author }),
-		restore: () => actions.restoreRevision(revision.id),
+		restore: async () => {
+			await actions.restoreRevision(revision.id)
+			openFor('drafting')
+		},
 	}
+	const [writingHold, setWritingHold] = useState<string | null>(null)
 
 	const addComment = (
 		type: Comment['type'],
@@ -308,6 +336,7 @@ function Opened({
 						onSaveVersion={(message, author) =>
 							actions.saveRevisionVersion(revision.id, { message, author })
 						}
+						onHold={setWritingHold}
 						onSubmit={open('conversation') ? undefined : ruling.submit}
 						refused={cannotWrite(revision)}
 						store={draftStore}
@@ -392,6 +421,7 @@ function Opened({
 										place={place}
 										preview={preview}
 										revision={revision}
+										submitHold={open('writing') ? writingHold : null}
 										versionName={nameOf}
 									/>
 								}
@@ -484,7 +514,8 @@ function TitleEdit({ revision, store }: { revision: Revision; store: RevisionsSt
 	)
 
 	const commit = async () => {
-		if (typed === null) return
+		// Enter and then leaving the field would otherwise send the title twice.
+		if (typed === null || edit.pending) return
 		const title = typed.trim()
 		if (title === '' || title === revision.title) {
 			setTyped(null)
@@ -498,6 +529,7 @@ function TitleEdit({ revision, store }: { revision: Revision; store: RevisionsSt
 			<InlineInput
 				className="text-15 font-medium"
 				label="Revision title"
+				onBlur={() => void commit()}
 				onChange={setTyped}
 				onKeyDown={(event) => {
 					if (event.key === 'Enter') void commit()

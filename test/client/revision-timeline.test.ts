@@ -18,6 +18,7 @@ function version(n: number, revisionId: string | null, createdAt: number): Versi
 		message: `Version ${n}`,
 		author: 'Priya',
 		parentOids: [],
+		acceptedRevisionId: null,
 		createdAt,
 	}
 }

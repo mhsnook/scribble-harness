@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { samePlaces, stackCards, wantedTop } from '../../src/client/lib/margin'
+import {
+	placeableCards,
+	samePlaces,
+	stackCards,
+	wantedTop,
+} from '../../src/client/lib/margin'
 
 /**
  * Where a margin card sits: level with the first Block it names, and pushed down
@@ -107,5 +112,20 @@ describe('whether a re-measure moved anything', () => {
 				]),
 			),
 		).toBe(false)
+	})
+})
+
+describe('which cards the margin draws', () => {
+	const cards = [
+		{ id: 'kept', blockIds: ['b1'] },
+		{ id: 'half', blockIds: ['gone', 'b2'] },
+		{ id: 'orphaned', blockIds: ['gone'] },
+	]
+
+	it('leaves out a card whose paragraphs the prose does not hold', () => {
+		expect(placeableCards(cards, new Set(['b1', 'b2'])).map((card) => card.id)).toEqual([
+			'kept',
+			'half',
+		])
 	})
 })

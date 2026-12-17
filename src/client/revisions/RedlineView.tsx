@@ -4,7 +4,7 @@ import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } fro
 import type { Redline, RedlineEntry } from '../../shared/version'
 import { EmptySlot } from '../components/Field'
 import { cx } from '../lib/cx'
-import { samePlaces, stackCards } from '../lib/margin'
+import { placeableCards, samePlaces, stackCards } from '../lib/margin'
 import { BlockView, ChangedBlockView } from './BlockView'
 import { foldLabel, foldUnchanged, type RedlineItem } from './fold'
 
@@ -41,9 +41,15 @@ export function RedlineView({
 	onComment,
 	onAskSource,
 	flag,
-	cards = noCards,
+	cards: offered = noCards,
 	className,
 }: RedlineViewProps) {
+	// A Comment whose paragraphs this Redline does not draw is read in the
+	// conversation, where its place says the paragraph is gone.
+	const cards = placeableCards(
+		offered,
+		new Set(redline.entries.map((entry) => entry.blockId)),
+	)
 	const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
 	// A Block with a card or a label of its own stays open, so neither is folded
 	// out of sight.
@@ -262,7 +268,7 @@ function Entry({
 			)}
 
 			{entry.kind === 'changed' && !entry.formattingOnly ? (
-				<ChangedBlockView after={entry.after} before={entry.before} />
+				<ChangedBlockView after={entry.after} before={entry.before} runs={entry.runs} />
 			) : entry.kind === 'removed' ? (
 				// The strikethrough says "removed" to a reader who cannot tell the
 				// colours apart.

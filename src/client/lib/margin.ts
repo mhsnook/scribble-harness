@@ -67,3 +67,13 @@ export function samePlaces(
 
 	return true
 }
+
+/** The cards that name at least one Block the prose holds. A card whose Blocks
+ * are all gone has no place to stand level with, so it is left out of the
+ * margin rather than drawn where no paragraph is. */
+export function placeableCards<Card extends MarginCard>(
+	cards: readonly Card[],
+	blockIds: ReadonlySet<string>,
+): Card[] {
+	return cards.filter((card) => card.blockIds.some((id) => blockIds.has(id)))
+}

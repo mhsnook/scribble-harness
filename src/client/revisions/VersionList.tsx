@@ -78,7 +78,7 @@ export function VersionList({
 							</span>
 							<span className="text-11 text-faint">
 								{`${version.author} · ${dateAndTime(version.createdAt)}`}
-								{version.parentOids.length > 1 ? ' · Accepting wrote this' : ''}
+								{version.acceptedRevisionId === null ? '' : ' · Accepting wrote this'}
 							</span>
 						</button>
 					</li>

@@ -1,7 +1,7 @@
 import type { RevisionState } from '../../shared/revision'
 import { Chip, type ChipVariant } from '../components/Chip'
 
-/** A Revision's state, in the words the guards' sentences use. */
+/** A Revision's state, in the writer's words. */
 
 const variants: Record<RevisionState, ChipVariant> = {
 	drafting: 'outline',
@@ -11,7 +11,7 @@ const variants: Record<RevisionState, ChipVariant> = {
 }
 
 const words: Record<RevisionState, string> = {
-	drafting: 'drafting',
+	drafting: 'being written',
 	submitted: 'submitted',
 	accepted: 'Accepted',
 	declined: 'Declined',

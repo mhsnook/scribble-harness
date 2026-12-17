@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
 
-import type { BlockJson } from '../../shared/draft'
+import { type BlockJson, blockLines } from '../../shared/draft'
 import type { WordRun } from '../../shared/version'
 import { cx } from '../lib/cx'
-import { blockLines, keptShare, lineRuns } from './lines'
+import { keptShare, splitLines } from './lines'
 
 /**
  * A Block drawn read-only from its editor JSON, in the Draft's own typography
@@ -111,19 +111,30 @@ export function Run({ run }: { run: WordRun }) {
 	if (run.kind === 'same') return <>{run.text}</>
 
 	const Tag = run.kind === 'added' ? 'ins' : 'del'
+	// The spaces at either end stay outside the mark, so that a run which starts
+	// with a space does not draw a lone highlighted sliver where a line wraps. A
+	// run of spaces alone keeps its mark, so that a removed space still shows.
+	const edges = /^(\s*)(\S[\s\S]*?)(\s*)$/.exec(run.text)
+	const [, lead, words, trail] = edges ?? ['', '', run.text, '']
 
 	return (
-		<Tag
-			className={cx(
-				'rounded-[2px] px-px',
-				run.kind === 'added'
-					? 'bg-sage text-ink underline decoration-green decoration-2 underline-offset-[3px]'
-					: 'bg-hush text-muted line-through decoration-muted',
-			)}
-		>
-			<span className="sr-only">{run.kind === 'added' ? '[added] ' : '[removed] '}</span>
-			{run.text}
-		</Tag>
+		<>
+			{lead}
+			<Tag
+				className={cx(
+					'rounded-[2px] px-px',
+					run.kind === 'added'
+						? 'bg-sage text-ink underline decoration-green decoration-2 underline-offset-[3px]'
+						: 'bg-hush text-muted line-through decoration-muted',
+				)}
+			>
+				<span className="sr-only">
+					{run.kind === 'added' ? '[added] ' : '[removed] '}
+				</span>
+				{words}
+			</Tag>
+			{trail}
+		</>
 	)
 }
 
@@ -154,18 +165,19 @@ function wholeLines(before: BlockJson, after: BlockJson): WordRun[][] {
 export function ChangedBlockView({
 	before,
 	after,
+	runs,
 }: {
 	before: BlockJson
 	after: BlockJson
+	runs: readonly WordRun[]
 }) {
-	const runs = lineRuns(before, after)
 	const lines = (
-		keptShare(runs) < REWRITTEN_BELOW ? wholeLines(before, after) : runs
+		keptShare(runs) < REWRITTEN_BELOW ? wholeLines(before, after) : splitLines(runs)
 	).filter((line) => line.length > 0)
 	const node = after as Node
-	const drawn = lines.map((runs, index) => (
+	const drawn = lines.map((line, index) => (
 		// eslint-disable-next-line react/no-array-index-key
-		<Line key={index} runs={runs} />
+		<Line key={index} runs={line} />
 	))
 
 	switch (node.type) {

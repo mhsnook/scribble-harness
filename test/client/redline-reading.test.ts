@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { foldLabel, foldUnchanged } from '../../src/client/revisions/fold'
-import { blockLines, keptShare, lineRuns } from '../../src/client/revisions/lines'
+import { keptShare, splitLines } from '../../src/client/revisions/lines'
 import type { BlockJson } from '../../src/shared/draft'
 import type { RedlineEntry } from '../../src/shared/version'
 
@@ -13,11 +13,6 @@ import type { RedlineEntry } from '../../src/shared/version'
 const paragraph = (text: string): BlockJson => ({
 	type: 'paragraph',
 	content: [{ type: 'text', text }],
-})
-
-const list = (...items: string[]): BlockJson => ({
-	type: 'bulletList',
-	content: items.map((item) => ({ type: 'listItem', content: [paragraph(item)] })),
 })
 
 const same = (blockId: string, moved = false): RedlineEntry => ({
@@ -97,60 +92,47 @@ describe('folding unchanged paragraphs', () => {
 })
 
 describe('the lines a changed Block is drawn in', () => {
-	it('reads a paragraph as one line', () => {
-		expect(blockLines(paragraph('One line.'))).toEqual(['One line.'])
+	it('splits the runs at each line break', () => {
+		const lines = splitLines([
+			{ kind: 'same', text: 'first\nsecond' },
+			{ kind: 'added', text: '\nthird' },
+		])
+
+		expect(lines).toEqual([
+			[{ kind: 'same', text: 'first' }],
+			[{ kind: 'same', text: 'second' }],
+			[{ kind: 'added', text: 'third' }],
+		])
 	})
 
-	it('reads a list as one line per item', () => {
-		expect(blockLines(list('first', 'second'))).toEqual(['first', 'second'])
-	})
-
-	it('reads a section break as no lines', () => {
-		expect(blockLines({ type: 'horizontalRule' })).toEqual([])
-	})
-
-	// `blockText` would read "firstsecond", and the change would land on a word
-	// that is not in the piece.
-	it('keeps an added item’s words apart from the item before it', () => {
-		const lines = lineRuns(list('first', 'second'), list('first', 'second', 'third'))
-
-		expect(lines).toHaveLength(3)
-		expect(lines[2]).toEqual([{ kind: 'added', text: 'third' }])
-		expect(lines[0]).toEqual([{ kind: 'same', text: 'first' }])
-	})
-
-	it('marks the words a paragraph changed', () => {
-		const [line] = lineRuns(
-			paragraph('rose from 9 to 27'),
-			paragraph('rose from 9 to 31'),
-		)
-
-		expect(line).toEqual([
-			{ kind: 'same', text: 'rose from 9 to ' },
-			{ kind: 'removed', text: '27' },
-			{ kind: 'added', text: '31' },
+	it('keeps a paragraph whole', () => {
+		expect(splitLines([{ kind: 'removed', text: 'One line.' }])).toEqual([
+			[{ kind: 'removed', text: 'One line.' }],
 		])
 	})
 })
 
 describe('keptShare', () => {
 	it('is 1 for a Block whose words all stay', () => {
-		expect(keptShare(lineRuns(paragraph('one two'), paragraph('one two')))).toBe(1)
+		expect(keptShare([{ kind: 'same', text: 'one two' }])).toBe(1)
 	})
 
 	it('is 0 for a Block rewritten from scratch', () => {
-		expect(keptShare(lineRuns(paragraph('one two'), paragraph('three four')))).toBe(0)
+		expect(
+			keptShare([
+				{ kind: 'removed', text: 'one two' },
+				{ kind: 'added', text: 'three four' },
+			]),
+		).toBe(0)
 	})
 
-	it('counts a kept word once on each side', () => {
+	it('counts a kept word once on each side, and no spaces', () => {
 		// "aa" kept on both sides (4 letters) against "bb" removed and "cc" added.
 		expect(
 			keptShare([
-				[
-					{ kind: 'same', text: 'aa' },
-					{ kind: 'removed', text: 'bb' },
-					{ kind: 'added', text: 'cc' },
-				],
+				{ kind: 'same', text: 'aa ' },
+				{ kind: 'removed', text: 'bb' },
+				{ kind: 'added', text: 'cc' },
 			]),
 		).toBe(0.5)
 	})

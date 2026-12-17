@@ -1,7 +1,10 @@
+import { useEffect } from 'react'
+
 import { Notice } from '../components/Notice'
 import { Panel, PanelHeader, type PanelProps } from '../components/Panel'
 import { DraftPanel } from '../draft/DraftPanel'
 import { useDraft } from '../draft/useDraft'
+import type { DraftStatus } from '../draft/writer'
 import type { DraftStore } from '../lib/article'
 import { Composer } from './Composer'
 import { GuardedButton } from './GuardedButton'
@@ -22,6 +25,9 @@ export interface WritingPanelProps {
 	onSubmit?: () => Promise<unknown>
 	/** Why Submit is refused, in the guard's sentence. */
 	submitRefused: string | null
+	/** Hears why saving a Version and submitting wait, or null when nothing
+	 * typed here is still owed — so a Submit outside the Panel waits too. */
+	onHold?: (hold: string | null) => void
 	divider?: PanelProps['divider']
 	grow?: PanelProps['grow']
 }
@@ -32,6 +38,7 @@ export function WritingPanel({
 	onSaveVersion,
 	onSubmit,
 	submitRefused,
+	onHold,
 	divider,
 	grow,
 }: WritingPanelProps) {
@@ -49,6 +56,7 @@ export function WritingPanel({
 			divider={divider}
 			grow={grow}
 			onSaveVersion={onSaveVersion}
+			onHold={onHold}
 			onSubmit={onSubmit}
 			store={store}
 			submitRefused={submitRefused}
@@ -61,10 +69,22 @@ function Writing({
 	onSaveVersion,
 	onSubmit,
 	submitRefused,
+	onHold,
 	divider,
 	grow,
 }: Omit<WritingPanelProps, 'refused'>) {
 	const { blocks, failure, status, attachEditor, touch } = useDraft(store)
+
+	// A Version is read from what the Article Agent holds, and submitting closes
+	// writing, so both wait for the last change to land rather than leave it out.
+	const hold = holdFor(status)
+
+	useEffect(() => {
+		onHold?.(hold)
+	}, [hold, onHold])
+
+	// The Panel closing takes its hold with it.
+	useEffect(() => () => onHold?.(null), [onHold])
 
 	// The editor reads the Blocks once, so it mounts after they arrive — the
 	// same reason `ArticleDraftPanel` waits.
@@ -81,17 +101,13 @@ function Writing({
 		)
 	}
 
-	// A Version is read from what the Article Agent holds, so it waits for the
-	// last change to land rather than leaving it out.
-	const unsaved = status.state === 'pending' || status.state === 'saving'
-
 	return (
 		<DraftPanel
 			actions={
 				<div className="flex flex-col gap-2.5 border-t border-rule pt-2.5">
 					<Composer
 						failure="The Version was not saved."
-						hold={unsaved ? 'Waiting for your last change to save.' : null}
+						hold={hold}
 						label="What changed in this Version"
 						onSend={onSaveVersion}
 						placeholder="What changed, in one line"
@@ -102,7 +118,7 @@ function Writing({
 							failure="The Revision was not submitted."
 							label="submit for the Team to read"
 							named={false}
-							refused={submitRefused}
+							refused={submitRefused ?? hold}
 							write={onSubmit}
 						/>
 					)}
@@ -117,4 +133,17 @@ function Writing({
 			title="Writing"
 		/>
 	)
+}
+
+/** Why saving a Version or submitting waits on the writing, or null. A save
+ * that failed is still owed, so it holds them as one in flight does. */
+export function holdFor(status: DraftStatus): string | null {
+	switch (status.state) {
+		case 'clean':
+			return null
+		case 'failed':
+			return 'Your last change did not save. Keep typing to try again.'
+		default:
+			return 'Waiting for your last change to save.'
+	}
 }

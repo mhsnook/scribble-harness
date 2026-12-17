@@ -20,10 +20,6 @@ export type RevisionsStore = {
 	comments: Comment[] | null
 	/** The Plan's References now: what a Source request is answered from. */
 	references: Reference[] | null
-	/** The Draft as it stands, as a snapshot, for the Redline against the Draft.
-	 * The Draft's Blocks and the Plan already reach the client, so this reads
-	 * those rather than calling the Article Agent. */
-	readDraft(): Promise<Snapshot>
 	actions: RevisionsRpc
 }
 
@@ -117,4 +113,21 @@ export function useSnapshot(oid: string | null): Read<Snapshot> {
 		() => readSnapshot(actions, oid ?? ''),
 		'This Version did not open.',
 	)
+}
+
+/**
+ * Counts the times the window has come back into focus, for a read to key on.
+ * The Draft's typing syncs no row, so a read of the Draft goes stale while the
+ * writer is in another tab, and coming back is when to read it again.
+ */
+export function useFocusCount(): number {
+	const [count, setCount] = useState(0)
+
+	useEffect(() => {
+		const again = () => setCount((held) => held + 1)
+		window.addEventListener('focus', again)
+		return () => window.removeEventListener('focus', again)
+	}, [])
+
+	return count
 }

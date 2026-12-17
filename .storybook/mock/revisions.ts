@@ -53,7 +53,6 @@ export type MemoryRevisions = {
 	subscribe: (listener: () => void) => () => void
 	getState: () => RevisionsSeed
 	rpc: RevisionsRpc
-	readDraft: () => Promise<Snapshot>
 	/** The Draft table, for a story that also shows the Draft Panel. */
 	draft: DraftStore
 }
@@ -150,9 +149,15 @@ export function memoryRevisions(
 
 	const record = (
 		content: Snapshot,
-		fields: Pick<Version, 'revisionId' | 'message' | 'author' | 'parentOids'>,
+		fields: Pick<Version, 'revisionId' | 'message' | 'author' | 'parentOids'> &
+			Partial<Pick<Version, 'acceptedRevisionId'>>,
 	): Version => {
-		const version: Version = { oid: mintOid(), createdAt: now(), ...fields }
+		const version: Version = {
+			oid: mintOid(),
+			createdAt: now(),
+			acceptedRevisionId: null,
+			...fields,
+		}
 		set({
 			versions: [...state.versions, version],
 			snapshots: { ...state.snapshots, [version.oid]: content },
@@ -187,6 +192,10 @@ export function memoryRevisions(
 			answer('saveVersion', () => saveDraftVersion(message, author)),
 
 		readVersion: (oid) => answer('readVersion', () => snapshot(oid)),
+		readDraft: () =>
+			options.stall === true
+				? new Promise(() => {})
+				: answer('readDraft', () => draftSnapshot()),
 
 		startRevision: ({ title, description, author }) =>
 			answer('startRevision', () => {
@@ -374,6 +383,7 @@ export function memoryRevisions(
 					message: `Accept “${revision.title}”`,
 					author,
 					parentOids: [parent.oid, revision.headOid as string],
+					acceptedRevisionId: revision.id,
 				})
 				set({ draft: snapshotToBlocks(merged.snapshot) })
 
@@ -399,6 +409,11 @@ export function memoryRevisions(
 							revisionId,
 						),
 					)
+					if (type === 'source_request') {
+						throw new Error(
+							'A reply is a plain Comment, so it cannot be a Source request.',
+						)
+					}
 				}
 
 				const comment: Comment = {
@@ -425,7 +440,7 @@ export function memoryRevisions(
 			answer('resolveComment', () => {
 				const comment = findComment(id)
 				check(cannotComment(findRevision(comment.revisionId)))
-				check(cannotResolve(comment))
+				check(cannotResolve(comment, author))
 
 				return putComment({
 					...comment,
@@ -495,8 +510,6 @@ export function memoryRevisions(
 		},
 		getState: () => state,
 		rpc,
-		readDraft: () =>
-			options.stall === true ? new Promise(() => {}) : Promise.resolve(draftSnapshot()),
 		draft,
 	}
 }
@@ -515,7 +528,6 @@ export function storeOf(
 		revisions: read(state.revisions),
 		comments: read(state.comments),
 		references: read(state.references),
-		readDraft: memory.readDraft,
 		actions: memory.rpc,
 	}
 }

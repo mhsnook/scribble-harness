@@ -45,9 +45,12 @@ export function CommentThread({
 }: CommentThreadProps) {
 	const { comment, replies } = thread
 	const resolved = comment.state === 'resolved'
-	const [open, setOpen] = useState(!(foldResolved && resolved))
+	// Folded only while resolved, so a thread someone reopens unfolds when its
+	// row turns open.
+	const [unfolded, setUnfolded] = useState(false)
+	const folded = foldResolved && resolved && !unfolded
 
-	if (!open) {
+	if (folded) {
 		return (
 			<button
 				aria-expanded={false}
@@ -55,7 +58,7 @@ export function CommentThread({
 					'flex w-full items-baseline gap-2 rounded-md px-2 py-1 text-left hover:bg-hush',
 					className,
 				)}
-				onClick={() => setOpen(true)}
+				onClick={() => setUnfolded(true)}
 				type="button"
 			>
 				<span className="label-meta shrink-0">{`${kindWord(comment)} · resolved`}</span>
@@ -77,7 +80,7 @@ export function CommentThread({
 		>
 			<Header
 				comment={comment}
-				onFold={foldResolved && resolved ? () => setOpen(false) : undefined}
+				onFold={foldResolved && resolved ? () => setUnfolded(false) : undefined}
 				place={place}
 			/>
 			<Said comment={comment} />

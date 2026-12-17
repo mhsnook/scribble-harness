@@ -1,5 +1,5 @@
 import type { NoteAnchor } from '../../shared/note'
-import type { Comment } from '../../shared/revision'
+import { type Comment, cannotResolve } from '../../shared/revision'
 import type { RevisionsRpc } from '../../shared/revisions-rpc'
 import { anchorLabel, type AnchorNaming } from '../notes/anchors'
 
@@ -26,7 +26,14 @@ export function commentActions(
 				author,
 				parentId: parent.id,
 			}),
-		resolve: (comment, author) => actions.resolveComment(comment.id, { author }),
+		// Refused here before it is sent, so a name typed at the prompt that is not
+		// the asker's gets the guard's sentence in place rather than a write.
+		resolve: (comment, author) => {
+			const refused = cannotResolve(comment, author)
+			return refused === null
+				? actions.resolveComment(comment.id, { author })
+				: Promise.reject(new Error(refused))
+		},
 		reopen: (comment) => actions.reopenComment(comment.id),
 		answer: (comment, referenceId, author) =>
 			actions.answerSourceRequest(comment.id, { referenceId, author }),

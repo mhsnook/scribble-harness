@@ -7,7 +7,7 @@ import {
 } from '../../../src/client/revisions/RevisionScreen'
 import { ARTICLE_TITLE } from '../../mock/content'
 import { MockRevisions } from '../../mock/MockRevisions'
-import type { MemoryRevisionsOptions } from '../../mock/revisions'
+import type { MemoryRevisions, MemoryRevisionsOptions } from '../../mock/revisions'
 
 /**
  * 7(f)–(l) — one Revision, in each state worth seeing. The views open on what
@@ -18,13 +18,15 @@ function RevisionWindow({
 	revisionId,
 	views,
 	options,
+	memory,
 }: {
 	revisionId: string
 	views?: RevisionView[]
 	options?: MemoryRevisionsOptions
+	memory?: MemoryRevisions
 }) {
 	return (
-		<MockRevisions options={options}>
+		<MockRevisions memory={memory} options={options}>
 			<Frame className="rounded-none" width="100%">
 				<RevisionScreen
 					articleTitle={ARTICLE_TITLE}
@@ -78,4 +80,18 @@ export function RevisionRefusedScreen() {
 			revisionId="rev-figures"
 		/>
 	)
+}
+
+/** 7(n)–(p) A Revision someone else is acting on at the same time: the story
+ * holds the memory, so its play can write as the other person would. */
+export function RevisionSharedScreen({
+	memory,
+	revisionId,
+	views,
+}: {
+	memory: MemoryRevisions
+	revisionId: string
+	views?: RevisionView[]
+}) {
+	return <RevisionWindow memory={memory} revisionId={revisionId} views={views} />
 }

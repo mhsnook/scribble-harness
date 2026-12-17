@@ -16,13 +16,18 @@ import { type RevisionsSeed, seededRevisions } from './revisions-content'
 export function MockRevisions({
 	seed = seededRevisions,
 	options = {},
+	memory: given,
 	children,
 }: {
 	seed?: () => RevisionsSeed
 	options?: MemoryRevisionsOptions
+	/** A memory the story built, so its play can write as another person would. */
+	memory?: MemoryRevisions
 	children: ReactNode
 }) {
-	const [memory] = useState<MemoryRevisions>(() => memoryRevisions(seed(), options))
+	const [memory] = useState<MemoryRevisions>(
+		() => given ?? memoryRevisions(seed(), options),
+	)
 	const state = useSyncExternalStore(memory.subscribe, memory.getState)
 
 	return (

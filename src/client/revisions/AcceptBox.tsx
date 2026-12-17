@@ -50,6 +50,8 @@ export interface AcceptBoxProps {
 	/** "Version 4", for the Version Accepting wrote. */
 	versionName: (oid: string) => string
 	actions: RulingActions
+	/** Why Submit waits on writing not yet saved, or null. */
+	submitHold?: string | null
 	className?: string
 }
 
@@ -62,6 +64,7 @@ export function AcceptBox({
 	place,
 	versionName,
 	actions,
+	submitHold = null,
 	className,
 }: AcceptBoxProps) {
 	return (
@@ -108,7 +111,7 @@ export function AcceptBox({
 							failure="The Revision was not submitted."
 							label="submit"
 							named={false}
-							refused={cannotSubmit(revision)}
+							refused={cannotSubmit(revision) ?? submitHold}
 							write={actions.submit}
 						/>
 						<GuardedButton

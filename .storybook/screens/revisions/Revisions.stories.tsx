@@ -5,6 +5,8 @@ import {
 	forgetAuthorName,
 	setAuthorName,
 } from '../../../src/client/revisions/useAuthorName'
+import { memoryRevisions } from '../../mock/revisions'
+import { seededRevisions } from '../../mock/revisions-content'
 import {
 	RedlineFoldsScreen,
 	RevisionAcceptedScreen,
@@ -12,6 +14,7 @@ import {
 	RevisionDeclinedScreen,
 	RevisionDraftingScreen,
 	RevisionRefusedScreen,
+	RevisionSharedScreen,
 	RevisionSubmittedScreen,
 } from './RevisionScreens'
 import {
@@ -178,15 +181,25 @@ export const F_Drafting: Story = {
 			canvas.queryByRole('button', { name: 'submit for the Team to read' }),
 		).toBeNull()
 
-		// Submitting moves it to the Team, and writing closes with the guard's sentence.
-		await userEvent.click(canvas.getByRole('button', { name: 'submit' }))
+		// Submit waits while a change typed in the Revision is still owed, so the
+		// last words are in what the Team reads.
+		await userEvent.click(canvas.getByText(/official series says/))
+		await userEvent.keyboard(' More.')
+		const submit = canvas.getByRole('button', { name: 'submit' })
+		await expect(submit).toBeDisabled()
+		await expect(
+			canvas.getAllByText('Waiting for your last change to save.').length,
+		).toBeGreaterThan(0)
+		await waitFor(() => expect(submit).toBeEnabled(), { timeout: 5_000 })
+
+		// Submitting moves it to the Team, and writing gives way to the Redline.
+		await userEvent.click(submit)
 		await waitFor(
-			() =>
-				expect(
-					canvas.getByText(/is submitted. Withdraw it to keep writing./),
-				).toBeVisible(),
+			() => expect(canvas.getByText('submitted', { exact: true })).toBeVisible(),
 			timeout,
 		)
+		await expect(canvas.getByRole('heading', { name: 'Redline' })).toBeVisible()
+		await expect(canvas.queryByRole('heading', { name: 'Writing' })).toBeNull()
 	},
 }
 
@@ -278,9 +291,11 @@ export const I_Accepted: Story = {
 		await expect(
 			canvas.getAllByText(/is Accepted, which is final/).length,
 		).toBeGreaterThan(0)
+		// The whole-Revision composer gives way to the sentence, rather than
+		// sitting there disabled.
 		await expect(
 			canvas.queryByRole('textbox', { name: 'Comment on the whole Revision' }),
-		).toBeDisabled()
+		).toBeNull()
 	},
 }
 
@@ -362,5 +377,174 @@ export const M_Refused: Story = {
 			timeout,
 		)
 		await expect(field).toHaveValue('One more thing.')
+	},
+}
+
+/** Built fresh before each story that uses it, so a play can write as another
+ * person would while the screen is open. */
+let shared = memoryRevisions(seededRevisions())
+
+export const N_StalePreview: Story = {
+	name: '7(n) The Draft moved since the ruling box read it',
+	beforeEach: async () => {
+		shared = memoryRevisions(seededRevisions())
+		await shared.rpc.answerSourceRequest('c-premium', {
+			referenceId: 'ref-lending',
+			author: 'Priya',
+		})
+	},
+	render: () => <RevisionSharedScreen memory={shared} revisionId="rev-figures" />,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement)
+		await waitFor(
+			() =>
+				expect(canvas.getByText('Nothing stops Accepting this Revision.')).toBeVisible(),
+			timeout,
+		)
+
+		// The writer changes, in the Draft, a paragraph this Revision changed too.
+		const figures = shared.getState().draft.find((row) => row.id === 'b-figures')
+		if (figures === undefined) throw new Error('The seed has no b-figures.')
+		await shared.draft.saveBlocks({
+			blocks: [
+				{
+					...figures,
+					json: {
+						type: 'paragraph',
+						content: [
+							{
+								type: 'text',
+								text: 'The median wait went from nine months to two years.',
+							},
+						],
+					},
+				},
+			],
+			removed: [],
+		})
+
+		// Accepting is refused, and the ruling box reads again, so the Conflict
+		// it was refused for has a card to pick on.
+		await userEvent.click(canvas.getByRole('button', { name: 'Accept' }))
+		await waitFor(
+			() => expect(canvas.getAllByRole('group', { name: /Conflict at/ })).toHaveLength(1),
+			timeout,
+		)
+
+		// Clicking Accept scrolled the conversation to bring the button into view.
+		// Back at the top, the layout check scrolls each Panel from where a reader
+		// opening the screen would find it.
+		for (const scroller of canvasElement.querySelectorAll('[data-scroller]')) {
+			scroller.scrollTop = 0
+		}
+	},
+}
+
+export const O_Shared: Story = {
+	name: '7(o) A thread reopened by someone else, and a title left by clicking away',
+	beforeEach: () => {
+		shared = memoryRevisions(seededRevisions())
+	},
+	render: () => <RevisionSharedScreen memory={shared} revisionId="rev-figures" />,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement)
+		const margin = within(
+			await waitFor(
+				() => canvas.getByRole('region', { name: 'Comments beside the paragraphs' }),
+				timeout,
+			),
+		)
+
+		// Resolved threads fold to one line, and unfold when someone reopens them.
+		await waitFor(
+			() => expect(margin.getByText(/Heritage consultation only/)).toBeVisible(),
+			timeout,
+		)
+		await expect(margin.queryByRole('article', { name: 'Comment from Sam' })).toBeNull()
+		await shared.rpc.reopenComment('c-heritage')
+		await waitFor(
+			() =>
+				expect(margin.getByRole('article', { name: 'Comment from Sam' })).toBeVisible(),
+			timeout,
+		)
+
+		// A title typed and left is saved, not only shown.
+		const title = canvas.getByRole('textbox', { name: 'Revision title' })
+		await userEvent.clear(title)
+		await userEvent.type(title, 'Ground the figures')
+		await userEvent.click(canvas.getByRole('heading', { name: 'Conversation' }))
+		await waitFor(
+			() =>
+				expect(
+					shared.getState().revisions.find((one) => one.id === 'rev-figures')?.title,
+				).toBe('Ground the figures'),
+			timeout,
+		)
+	},
+}
+
+export const P_Orphaned: Story = {
+	name: '7(p) A Comment whose paragraph is gone',
+	beforeEach: async () => {
+		shared = memoryRevisions(seededRevisions())
+		await shared.rpc.addComment('rev-figures', {
+			type: 'comment',
+			anchor: { kind: 'blocks', blockIds: ['b-cut-long-ago'] },
+			body: 'This paragraph reads like a press release.',
+			author: 'Sam',
+		})
+	},
+	render: () => <RevisionSharedScreen memory={shared} revisionId="rev-figures" />,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement)
+		const margin = within(
+			await waitFor(
+				() => canvas.getByRole('region', { name: 'Comments beside the paragraphs' }),
+				timeout,
+			),
+		)
+
+		// The margin draws no card for it, and the conversation says where it was.
+		await waitFor(
+			() => expect(canvas.getByText(/reads like a press release/)).toBeVisible(),
+			timeout,
+		)
+		await expect(margin.queryByText(/reads like a press release/)).toBeNull()
+		await expect(canvas.getByText(/a paragraph that is gone/)).toBeVisible()
+	},
+}
+
+export const Q_WithdrawAsAnother: Story = {
+	name: '7(q) Only the person who asked withdraws a Source request',
+	render: () => <RevisionSubmittedScreen />,
+	beforeEach: () => {
+		forgetAuthorName()
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement)
+		const margin = within(
+			await waitFor(
+				() => canvas.getByRole('region', { name: 'Comments beside the paragraphs' }),
+				timeout,
+			),
+		)
+		const request = within(
+			margin.getByRole('article', { name: 'Source request from Tomás' }),
+		)
+		await userEvent.click(request.getByRole('button', { name: 'withdraw' }))
+
+		// The name typed is not the asker's, so nothing is sent and the sentence
+		// says who may.
+		const prompt = within(canvas.getByRole('form', { name: 'Your name' }))
+		await userEvent.type(prompt.getByRole('textbox', { name: 'Your name' }), 'Priya')
+		await userEvent.click(prompt.getByRole('button', { name: 'carry on' }))
+		await waitFor(
+			() =>
+				expect(request.getByText(/Only Tomás, who asked it, may withdraw/)).toBeVisible(),
+			timeout,
+		)
+		await expect(
+			margin.getByRole('article', { name: 'Source request from Tomás' }),
+		).toBeVisible()
 	},
 }

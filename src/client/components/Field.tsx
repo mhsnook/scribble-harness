@@ -1,4 +1,4 @@
-import type { ChangeEvent, KeyboardEvent, ReactNode, Ref } from 'react'
+import type { ChangeEvent, FocusEventHandler, KeyboardEvent, ReactNode, Ref } from 'react'
 
 import { cx } from '../lib/cx'
 
@@ -136,6 +136,7 @@ export interface InlineInputProps {
 	label: string
 	value: string
 	onChange: (value: string) => void
+	onBlur?: FocusEventHandler<HTMLInputElement>
 	onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void
 	placeholder?: string
 	/** Held so a Section the writer has just made can take the caret. */
@@ -152,6 +153,7 @@ export function InlineInput({
 	label,
 	value,
 	onChange,
+	onBlur,
 	onKeyDown,
 	placeholder,
 	ref,
@@ -165,6 +167,7 @@ export function InlineInput({
 				'min-w-0 rounded-sm border-b border-transparent bg-transparent text-ink outline-none placeholder:text-faint hover:border-edge focus:border-edge',
 				className,
 			)}
+			onBlur={onBlur}
 			onChange={(event) => onChange(event.target.value)}
 			onKeyDown={onKeyDown}
 			placeholder={placeholder}

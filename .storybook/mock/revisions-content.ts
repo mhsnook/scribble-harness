@@ -295,6 +295,7 @@ function saved(
 	at: number,
 	layout: Layout,
 	parents: number[],
+	acceptedRevisionId: string | null = null,
 ): Saved {
 	return {
 		version: {
@@ -303,6 +304,7 @@ function saved(
 			message,
 			author,
 			parentOids: parents.map(oid),
+			acceptedRevisionId,
 			createdAt: at,
 		},
 		layout,
@@ -347,6 +349,7 @@ const history: Saved[] = [
 		T + 6 * DAY,
 		draftLayouts.v3,
 		[2, 30],
+		'rev-officer',
 	),
 	saved(
 		10,

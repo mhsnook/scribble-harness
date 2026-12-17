@@ -11,7 +11,7 @@ import { AuthorLine } from './NamePrompt'
 import { versionNumbers, versionsOf } from './numbering'
 import { RevisionList } from './RevisionList'
 import { StartRevision } from './StartRevision'
-import { readSnapshot, useRead, useRevisions } from './store'
+import { readSnapshot, useFocusCount, useRead, useRevisions } from './store'
 import { nextPicked, VersionList } from './VersionList'
 import { VersionReader } from './VersionReader'
 
@@ -133,12 +133,15 @@ function DraftState({
 	newest: string | null
 	numbers: ReadonlyMap<string, number>
 }) {
-	const { actions, readDraft } = useRevisions()
+	const { actions } = useRevisions()
+	// Read again on coming back to the window, because typing in the Draft syncs
+	// no row this screen hears.
+	const focused = useFocusCount()
 	const changed = useRead(
-		newest,
+		newest === null ? null : `${newest}:${focused}`,
 		async () => {
 			const [draft, saved] = await Promise.all([
-				readDraft(),
+				actions.readDraft(),
 				readSnapshot(actions, newest ?? ''),
 			])
 

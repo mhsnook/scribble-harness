@@ -87,6 +87,19 @@ export function ConversationComposer({
 	refused: string | null
 	onComment: (body: string, author: string) => Promise<unknown>
 }) {
+	// A refused composer would be one more control that does nothing, so the
+	// sentence that says why takes its place.
+	if (refused !== null) {
+		return (
+			<p
+				className="shrink-0 border-t border-edge p-3 text-12 text-muted"
+				data-composer=""
+			>
+				{refused}
+			</p>
+		)
+	}
+
 	return (
 		<div className="shrink-0 border-t border-edge p-3" data-composer="">
 			<Composer
@@ -94,7 +107,6 @@ export function ConversationComposer({
 				label="Comment on the whole Revision"
 				onSend={onComment}
 				placeholder="Comment on the whole Revision"
-				refused={refused}
 				send="comment"
 			/>
 		</div>

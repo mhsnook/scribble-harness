@@ -45,6 +45,7 @@
     "ai": "^7.0.55",
     "heic-to": "1.6.7",
     "hono": "^4.13.0",
+    "isomorphic-git": "^1.45.13",
     "lucide-react": "^1.30.0",
     "party-db": "0.0.4",
     "partyserver": "^0.5.10",

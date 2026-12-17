@@ -1,8 +1,7 @@
 import { useEffect } from 'react'
 
-import { Notice } from '../components/Notice'
 import { Panel, PanelHeader, type PanelProps } from '../components/Panel'
-import { DraftPanel } from '../draft/DraftPanel'
+import { DraftPanel, UnreadDraftPanel } from '../draft/DraftPanel'
 import { useDraft } from '../draft/useDraft'
 import type { DraftStatus } from '../draft/writer'
 import type { DraftStore } from '../lib/article'
@@ -90,14 +89,13 @@ function Writing({
 	// same reason `ArticleDraftPanel` waits.
 	if (blocks === null) {
 		return (
-			<Panel divider={divider} grow={grow}>
-				<PanelHeader title="Writing" />
-				{failure === null ? (
-					<p className="text-12 text-faint">Opening the Revision’s copy of the Draft…</p>
-				) : (
-					<Notice>{failure}</Notice>
-				)}
-			</Panel>
+			<UnreadDraftPanel
+				divider={divider}
+				failure={failure}
+				grow={grow}
+				opening="Opening the Revision’s copy of the Draft…"
+				title="Writing"
+			/>
 		)
 	}
 

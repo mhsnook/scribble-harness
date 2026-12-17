@@ -437,13 +437,9 @@ export function memoryRevisions(
 							state.comments.find((one) => one.id === parentId),
 							parentId,
 							revisionId,
+							type,
 						),
 					)
-					if (type === 'source_request') {
-						throw new Error(
-							'A reply is a plain Comment, so it cannot be a Source request.',
-						)
-					}
 				}
 
 				const comment: Comment = {

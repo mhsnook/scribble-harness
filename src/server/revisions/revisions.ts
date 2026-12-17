@@ -529,11 +529,13 @@ export class Revisions implements RevisionsRpc {
 			refuse(cannotComment(revision))
 			if (asked.parentId !== undefined) {
 				refuse(
-					cannotReply(this.findComment(asked.parentId) ?? undefined, asked.parentId, id),
+					cannotReply(
+						this.findComment(asked.parentId) ?? undefined,
+						asked.parentId,
+						id,
+						asked.type,
+					),
 				)
-				if (asked.type === 'source_request') {
-					throw new Error('A reply is a plain Comment, so it cannot be a Source request.')
-				}
 			}
 
 			const comment: Comment = {

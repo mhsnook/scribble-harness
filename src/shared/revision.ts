@@ -179,18 +179,22 @@ function commentWord(comment: Comment): string {
 	return comment.type === 'source_request' ? 'This Source request' : 'This Comment'
 }
 
-/** Whether `parent` may take a reply on `revisionId`. A reply is a plain Comment on
- * a Comment that is not itself a reply. */
+/** Whether `parent` may take a reply of `type` on `revisionId`. A reply is a plain
+ * Comment on a Comment that is not itself a reply. */
 export function cannotReply(
 	parent: Comment | undefined,
 	parentId: string,
 	revisionId: string,
+	type: CommentType,
 ): string | null {
 	if (parent === undefined) return `No Comment carries the id ${parentId}.`
 	if (parent.revisionId !== revisionId) {
 		return `Comment ${parentId} belongs to another Revision.`
 	}
 	if (parent.parentId !== null) return 'A reply answers a Comment, and not another reply.'
+	if (type === 'source_request') {
+		return 'A reply is a plain Comment, so it cannot be a Source request.'
+	}
 
 	return null
 }

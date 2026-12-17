@@ -1,12 +1,13 @@
 /**
  * A filesystem held in memory, for isomorphic-git, because a Worker has no disk.
  *
- * isomorphic-git calls `readFile`, `writeFile`, `unlink`, `readdir`, `mkdir`,
- * `rmdir`, `stat`, `lstat`, `readlink` and `symlink` on `fs.promises`, and reads
- * `error.code` to tell a missing path (`ENOENT`, `ENOTDIR`) from a real failure.
- * An error without a code stops a commit, so every throw here goes through
- * `fsError`. The helper in Cloudflare's isomorphic-git example has neither the
- * link methods nor the codes, and fails with isomorphic-git 1.45.
+ * Serves `readFile`, `writeFile`, `unlink`, `readdir`, `mkdir`, `rmdir`, `stat`,
+ * `lstat`, `readlink` and `symlink` on `fs.promises`, because isomorphic-git calls
+ * each of them. Every throw goes through `fsError` and carries a code, because
+ * isomorphic-git reads `error.code` to tell a missing path (`ENOENT`, `ENOTDIR`)
+ * from a real failure, and an error without a code stops a commit. Written here
+ * rather than taken from Cloudflare's isomorphic-git example, because that helper
+ * has neither the link methods nor the codes, and fails with isomorphic-git 1.45.
  */
 
 type Entry =
@@ -49,7 +50,8 @@ class MemoryStats {
 		return this.#entry.kind === 'file' ? 0o100644 : 0o040000
 	}
 
-	// isomorphic-git writes these into the index it keeps for a working tree.
+	// Zero, because isomorphic-git only copies these into the index it keeps for a
+	// working tree, and a bare repo has none.
 	readonly dev = 0
 	readonly ino = 0
 	readonly uid = 0
@@ -109,7 +111,8 @@ export class MemoryFS {
 	#entry(path: string): Entry {
 		const entry = this.#entries.get(normalize(path))
 		if (entry === undefined) {
-			// isomorphic-git expects ENOTDIR when a parent on the path is a file.
+			// Answers ENOTDIR when a parent on the path is a file, because
+			// isomorphic-git tells that case apart from a missing path.
 			const parent = this.#entries.get(parentOf(path))
 			throw fsError(parent?.kind === 'file' ? 'ENOTDIR' : 'ENOENT', path)
 		}

@@ -219,8 +219,8 @@ export class Revisions implements RevisionsRpc {
 		return this.revisionBlocks(revision.id)
 	}
 
-	/** Not serial, because it runs no `await`: its guard and its write cannot be split
-	 * by another call. */
+	/** Not serial, because it runs no `await`, so no other call can fall between its
+	 * guard and its write. */
 	async saveRevisionBlocks(revisionId: unknown, change: unknown): Promise<DraftSaved> {
 		const revision = this.revision(revisionId)
 		const { blocks, removed } = draftChangeSchema.parse(change) as DraftChange
@@ -444,7 +444,7 @@ export class Revisions implements RevisionsRpc {
 	 * Lands `merged` on the Draft as it stands and marks the Revision Accepted.
 	 * `base` is the Draft the merge commit was built from. Reading the `block` table
 	 * and writing it share one synchronous transaction, so an autosave cannot land
-	 * between them; one that landed earlier is kept by `landedDraft`.
+	 * between them, and `landedDraft` keeps one that landed earlier.
 	 *
 	 * Runs again when `adoptOrphans` finds a merge that a lost call pushed. A merge
 	 * that `landed_merge` records is not landed twice, because the writer may have
@@ -703,7 +703,7 @@ export class Revisions implements RevisionsRpc {
 
 	// Shared steps
 
-	/** A Version of the Draft, unless nothing changed since the newest one: then
+	/** Writes a Version of the Draft. When nothing changed since the newest one,
 	 * `refuse` throws and `skip` answers with the newest. */
 	private async saveDraft(
 		asked: SaveVersionRequest,
@@ -901,7 +901,7 @@ export class Revisions implements RevisionsRpc {
 		)
 	}
 
-	/** `exec` asserts the row type rather than checking it, and this module is the
+	/** Casts each row to `T` unchecked, which holds as long as this module stays the
 	 * only writer of these tables. */
 	private rows<T>(query: string, ...bindings: (string | number | null)[]): T[] {
 		return this.sql.exec(query, ...bindings).toArray() as unknown as T[]

@@ -284,12 +284,50 @@ export class Revisions implements RevisionsRpc {
 		)
 	}
 
+	/** Saves a Version of what was typed since the Revision's newest Version first,
+	 * because the Redline and Accepting read that Version and not `revision_block`. */
 	submitRevision(id: unknown): Promise<Revision> {
-		return this.move(id, cannotSubmit, (revision, now) => ({
-			...revision,
-			state: 'submitted',
-			submittedAt: now,
-		}))
+		const revisionId = idSchema.parse(id)
+
+		return this.serial(() =>
+			this.onFreshHead(revisionId, async () => {
+				const revision = this.revision(revisionId)
+				if (revision.state !== 'drafting') refuse(cannotSubmit(revision))
+
+				const parent = revision.headOid ?? revision.baseOid
+				const typed = snapshotFromBlocks(
+					this.revisionBlocks(revisionId),
+					this.host.references(),
+				)
+				const unsaved = !sameBlocks(typed, await this.snapshotOf(parent))
+				if (!unsaved) refuse(cannotSubmit(revision))
+
+				const version = unsaved
+					? await this.writeVersion({
+							branch: revisionId,
+							parents: [parent],
+							snapshot: typed,
+							message: `Saved before submitting Revision “${revision.title}”`,
+							author: revision.author,
+							revisionId,
+						})
+					: null
+				const now = Date.now()
+				const submitted: Revision = {
+					...revision,
+					headOid: version?.oid ?? revision.headOid,
+					state: 'submitted',
+					submittedAt: now,
+					updatedAt: now,
+				}
+				await this.host.commit([
+					...(version === null ? [] : [versionBatch(version)]),
+					revisionBatch('update', submitted),
+				])
+
+				return submitted
+			}),
+		)
 	}
 
 	withdrawRevision(id: unknown): Promise<Revision> {

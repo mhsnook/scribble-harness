@@ -112,6 +112,49 @@ describe('a stale head during Accept', { timeout: 60_000 }, () => {
 	})
 })
 
+describe('a stale head during submit', { timeout: 60_000 }, () => {
+	it('records the commit that moved the branch, and saves what was typed on top of it', async () => {
+		const article = await openArticle()
+		await article.saveBlocks([paragraph('b1', 1, 'One.')])
+		const revision = await article.startRevision()
+		await article.saveRevisionBlocks(revision.id, [paragraph('b1', 1, 'One, revised.')])
+		const head = await article.saveRevisionVersion(revision.id)
+		await article.saveRevisionBlocks(revision.id, [
+			paragraph('b1', 1, 'One, typed late.'),
+		])
+
+		// Another commit lands on the Revision's branch between submit's read of the
+		// head and its push.
+		const files = snapshotToFiles(await article.readVersion(head.oid))
+		let elsewhere: string | null = null
+		await wrapStore(article, (store) => ({
+			async commit(input) {
+				if (input.branch === revision.id && elsewhere === null) {
+					elsewhere = (
+						await store.commit({
+							branch: revision.id,
+							parents: [head.oid],
+							files,
+							message: 'Saved in another tab',
+							author: 'Cy',
+						})
+					).oid
+				}
+				return store.commit(input)
+			},
+		}))
+
+		const submitted = await article.submit(revision.id)
+
+		expect(submitted.state).toBe('submitted')
+		expect((await article.git.readCommit(submitted.headOid!))?.parents).toEqual([
+			elsewhere,
+		])
+		const typed = await article.readVersion(submitted.headOid!)
+		expect(typed.blocks.b1).toEqual(paragraph('b1', 1, 'One, typed late.').json)
+	})
+})
+
 describe('a failure after the merge is pushed', { timeout: 60_000 }, () => {
 	it('lands the pushed merge on retry rather than writing a second', async () => {
 		const article = await openArticle()

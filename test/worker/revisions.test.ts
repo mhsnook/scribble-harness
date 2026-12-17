@@ -224,6 +224,65 @@ describe('the Revision states', { timeout: 60_000 }, () => {
 	})
 })
 
+describe('submitting', { timeout: 60_000 }, () => {
+	it('saves what was typed since the newest Version, so the head holds it', async () => {
+		const article = await openArticle()
+		await article.saveBlocks([paragraph('b1', 1, 'One.')])
+		const revision = await article.startRevision('Tighten', 'Ben')
+		await article.saveRevisionBlocks(revision.id, [paragraph('b1', 1, 'One, revised.')])
+		const saved = await article.saveRevisionVersion(revision.id)
+		await article.saveRevisionBlocks(revision.id, [
+			paragraph('b1', 1, 'One, typed late.'),
+		])
+
+		const submitted = await article.submit(revision.id)
+
+		expect(submitted.headOid).not.toBe(saved.oid)
+		const head = await article.readVersion(submitted.headOid!)
+		expect(textOf(head.blocks.b1!)).toBe('One, typed late.')
+		const [row] = await article.rows<{
+			message: string
+			author: string
+			parent_oids: string
+		}>(
+			'SELECT message, author, parent_oids FROM version WHERE oid = ?',
+			submitted.headOid!,
+		)
+		expect(row).toEqual({
+			message: 'Saved before submitting Revision “Tighten”',
+			author: 'Ben',
+			parent_oids: JSON.stringify([saved.oid]),
+		})
+	})
+
+	it('saves a first Version of what was typed when the Revision has none', async () => {
+		const article = await openArticle()
+		await article.saveBlocks([paragraph('b1', 1, 'One.')])
+		const revision = await article.startRevision()
+		await article.saveRevisionBlocks(revision.id, [paragraph('b1', 1, 'One, revised.')])
+
+		const submitted = await article.submit(revision.id)
+
+		expect((await article.git.readCommit(submitted.headOid!))?.parents).toEqual([
+			revision.baseOid,
+		])
+	})
+
+	it('saves no Version when nothing was typed since the newest', async () => {
+		const article = await openArticle()
+		await article.saveBlocks([paragraph('b1', 1, 'One.')])
+		const revision = await article.startRevision()
+		await article.saveRevisionBlocks(revision.id, [paragraph('b1', 1, 'One, revised.')])
+		const saved = await article.saveRevisionVersion(revision.id)
+		const before = await article.rows('SELECT oid FROM version')
+
+		const submitted = await article.submit(revision.id)
+
+		expect(submitted.headOid).toBe(saved.oid)
+		expect(await article.rows('SELECT oid FROM version')).toHaveLength(before.length)
+	})
+})
+
 describe('every guard reaches the caller as its sentence', { timeout: 60_000 }, () => {
 	it('refuses moves the Revision state does not allow', async () => {
 		const article = await openArticle()

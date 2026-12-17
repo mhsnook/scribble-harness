@@ -298,13 +298,40 @@ export function memoryRevisions(
 				return version
 			}),
 
+		// Saves a Version of what was typed since the newest Version first, as the
+		// Article Agent does. A story that seeds no Blocks or no parent snapshot for the
+		// Revision counts as nothing typed.
 		submitRevision: (id) =>
 			answer('submitRevision', () => {
 				const revision = findRevision(id)
-				check(cannotSubmit(revision))
+				if (revision.state !== 'drafting') check(cannotSubmit(revision))
+
+				const parent = revision.headOid ?? revision.baseOid
+				const rows = state.revisionBlocks[id]
+				const before = state.snapshots[parent]
+				const typed =
+					rows === undefined ? null : snapshotFromBlocks(rows, state.references)
+				const unsaved =
+					typed !== null &&
+					before !== undefined &&
+					!sameJson(
+						{ order: typed.order, blocks: typed.blocks },
+						{ order: before.order, blocks: before.blocks },
+					)
+				if (!unsaved) check(cannotSubmit(revision))
+
+				const version = unsaved
+					? record(typed, {
+							revisionId: id,
+							message: `Saved before submitting Revision “${revision.title}”`,
+							author: revision.author,
+							parentOids: [parent],
+						})
+					: null
 
 				return putRevision({
 					...revision,
+					headOid: version?.oid ?? revision.headOid,
 					state: 'submitted',
 					submittedAt: now(),
 					updatedAt: now(),

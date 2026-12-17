@@ -26,7 +26,7 @@ function RevisionRoute() {
 	const navigate = useNavigate({ from: Route.fullPath })
 
 	return (
-		<RevisionsProvider value={useLiveRevisions()}>
+		<RevisionsProvider value={useLiveRevisions(articleId)}>
 			<Screen>
 				{/* Keyed, so a Conflict's picks and an open composer belong to one
 				    Revision. */}

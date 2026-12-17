@@ -1,4 +1,5 @@
 import type { Decorator, Preview } from '@storybook/react-vite'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
 	RouterProvider,
 	createMemoryHistory,
@@ -6,9 +7,13 @@ import {
 	createRoute,
 	createRouter,
 } from '@tanstack/react-router'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
+
+import { followWindowFocus } from '../src/client/lib/queryClient'
 
 import '../src/client/styles/theme.css'
+
+followWindowFocus()
 
 /**
  * A `Link` outside a router throws, and the Articles screens are made of them.
@@ -38,6 +43,22 @@ const withRouter: Decorator = (Story) => {
 }
 
 /**
+ * A fresh query cache per story, so no story reads what another left behind,
+ * and a failed read shows its sentence at once rather than after retries.
+ */
+const withQueries: Decorator = (Story) => {
+	const [client] = useState(
+		() => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+	)
+
+	return (
+		<QueryClientProvider client={client}>
+			<Story />
+		</QueryClientProvider>
+	)
+}
+
+/**
  * The target screen — docs/ui.md. Every story is drawn and measured here, so
  * `lg:` utilities are the ones under test.
  *
@@ -55,7 +76,7 @@ const targetScreen = {
 }
 
 const preview: Preview = {
-	decorators: [withRouter],
+	decorators: [withRouter, withQueries],
 	parameters: {
 		layout: 'centered',
 		controls: { expanded: true },

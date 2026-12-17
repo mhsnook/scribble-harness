@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 
 import {
@@ -31,10 +32,14 @@ import { type MarginItem, RedlineView } from './RedlineView'
 import { ReferenceChanges } from './ReferenceChanges'
 import { RevisionStateChip } from './RevisionStateChip'
 import {
+	draftKey,
+	previewKey,
 	type Read,
 	type RevisionsStore,
-	useFocusCount,
-	useRead,
+	toRead,
+	useDraftQuery,
+	usePreviewQuery,
+	useReadAgainOn,
 	useRevisions,
 	useSnapshot,
 } from './store'
@@ -158,25 +163,36 @@ function Opened({
 	const base = useSnapshot(revision.baseOid)
 	const head = useSnapshot(revision.headOid)
 
-	// Read again whenever something Accepting depends on lands: a Version, a
-	// Comment, the Revision's own row. The Draft's own typing syncs no row, so a
-	// refused Accept and the window coming back into focus read again too.
-	const [refusals, setRefusals] = useState(0)
-	const focused = useFocusCount()
-	const moment = `${revision.id}:${revision.updatedAt}:${store.versions?.length}:${comments.length}:${comments.filter((one) => one.state === 'open').length}:${refusals}:${focused}`
 	const accepting = revision.state !== 'accepted'
-	const draftNow = useRead(
-		accepting ? moment : null,
-		() => store.actions.readDraft(),
+	const shownSide: BaseSide = accepting ? side : 'author'
+	// The Draft is read only while the Redline is drawn against it.
+	const draftNow = toRead(
+		useDraftQuery(views.includes('redline') && shownSide === 'accepting'),
 		'The Draft did not open.',
-		'draft',
 	)
-	const preview = useRead(
-		revision.state === 'submitted' ? moment : null,
-		() => actions.previewAccept(revision.id),
+	const preview = toRead(
+		usePreviewQuery(revision.id, revision.state === 'submitted'),
 		'Accepting could not be checked.',
-		revision.id,
 	)
+
+	// Both are read again when a row their answer depends on lands: this
+	// Revision's threads, its head and state, a Version of the Draft, or the
+	// Plan's References. The Draft's own typing syncs no row, so coming back to
+	// the window and a refused Accept read them again too.
+	const readsAgain = [draftKey(store.articleId), previewKey(store.articleId, revision.id)]
+	useReadAgainOn(
+		JSON.stringify([
+			threads.map(({ comment, replies }) => [comment.id, comment.state, replies.length]),
+			revision.headOid,
+			revision.state,
+			(store.versions ?? [])
+				.filter((one) => one.revisionId === null)
+				.map((one) => one.oid),
+			store.references,
+		]),
+		readsAgain,
+	)
+	const client = useQueryClient()
 
 	// Paragraphs are numbered by where the author's Redline draws them, so a
 	// Comment's "¶3" reads the same whichever side the Redline is drawn against.
@@ -212,7 +228,7 @@ function Opened({
 			} catch (error) {
 				// Refused most often because the Draft moved since the preview, so
 				// the Conflict it names needs a card to pick on.
-				setRefusals((count) => count + 1)
+				for (const queryKey of readsAgain) void client.invalidateQueries({ queryKey })
 				throw error
 			}
 			setPicks({})

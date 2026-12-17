@@ -528,6 +528,7 @@ export function storeOf(
 	const read = <T>(value: T): T | null => (options.stall === true ? null : value)
 
 	return {
+		articleId: 'cities',
 		versions: read(state.versions),
 		revisions: read(state.revisions),
 		comments: read(state.comments),

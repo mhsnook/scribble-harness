@@ -9,7 +9,7 @@ import type { RevisionsStore } from './store'
  * over the synced `version`, `revision` and `comment` rows, the Plan's
  * References, and the Article Agent's calls — `docs/sync.md`.
  */
-export function useLiveRevisions(): RevisionsStore {
+export function useLiveRevisions(articleId: string): RevisionsStore {
 	const { sync, plan, revisions } = useArticle()
 
 	// Ordered by `seq` in the query, the way the server orders the tables.
@@ -27,6 +27,7 @@ export function useLiveRevisions(): RevisionsStore {
 	)
 
 	return {
+		articleId,
 		versions: versionRows.isReady ? versionRows.data.map(toVersion) : null,
 		revisions: revisionRows.isReady ? revisionRows.data.map(toRevision) : null,
 		comments: commentRows.isReady ? commentRows.data.map(toComment) : null,

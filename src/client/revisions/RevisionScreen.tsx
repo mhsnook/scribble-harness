@@ -138,8 +138,8 @@ function Opened({
 	const [ownViews, setOwnViews] = useState<readonly RevisionView[]>(
 		() => heldViews ?? firstViews(revision),
 	)
-	// Held by the caller only when it also hears the toggles; otherwise `views`
-	// is where the screen opens.
+	// The screen follows the caller's `views` only when the caller also hears
+	// the toggles, so a caller that only names `views` sets where it opens.
 	const views = onViews !== undefined && heldViews !== undefined ? heldViews : ownViews
 	const setViews = (next: RevisionView[]) => {
 		setOwnViews(next)

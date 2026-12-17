@@ -61,7 +61,8 @@ export function forgetAuthorName(): void {
 	try {
 		window.localStorage.removeItem(KEY)
 	} catch {
-		// Nothing was stored.
+		// Ignored, because a browser that refuses storage has stored nothing to
+		// remove.
 	}
 
 	for (const listener of listeners) listener()

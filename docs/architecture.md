@@ -5,7 +5,8 @@ the form "P does Q, because R requires S" — that way, when R changes, the rule
 review. Anything true of one module alone belongs in that module's file:
 [`plan.md`](./plan.md), [`chat.md`](./chat.md), [`sync.md`](./sync.md),
 [`llm.md`](./llm.md), [`draft.md`](./draft.md), [`articles.md`](./articles.md),
-[`reviews.md`](./reviews.md), [`ui.md`](./ui.md), [`carries.md`](./carries.md),
+[`reviews.md`](./reviews.md), [`revisions.md`](./revisions.md), [`ui.md`](./ui.md),
+[`carries.md`](./carries.md),
 [`deploy.md`](./deploy.md), [`context.md`](./context.md), [`later.md`](./later.md), and
 [`adr/`](./adr/).
 

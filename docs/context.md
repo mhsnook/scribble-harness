@@ -273,6 +273,44 @@ _Avoid_: conflicted, out of date, diverged (Divergence is a Plan-versus-Draft te
 A named term with the writer's definition of it, held in the House and injected into the
 Guide's context whenever the term is invoked.
 
+## Versions and Revisions
+
+An experiment — [`revisions.md`](./revisions.md).
+
+**Version**:
+The Draft as it stood at one moment, saved on purpose with a one-line message. It holds the
+Blocks and the References of that moment. A Revision has Versions of its own.
+_Avoid_: commit (the code word), snapshot (a snapshot is the in-memory value a Version is
+read into), save (the Draft saves itself as the writer types), checkpoint, Round (a Round is
+one Review)
+
+**Revision**:
+A line of changes to the Draft, written apart from it and submitted for the Team to rule
+on. The Team Accepts or Declines a Revision the way the writer rules on an Offer.
+_Avoid_: branch and pull request (the code words), draft (the Draft is the Article's
+prose), edit and patch (a Proposal's avoided words), change request
+
+**Redline**:
+What one Version changes against another, drawn paragraph by paragraph with the changed
+words marked.
+_Avoid_: diff (the code word), comparison, changes, track changes
+
+**Comment**:
+A remark a person leaves on a Revision, beside the paragraphs it is about or on the whole
+Revision. Open until someone resolves it. A person writes a Comment and the Guide writes a
+Note.
+_Avoid_: note (a Note is the Guide's), review comment, remark, annotation, thread
+
+**Source request**:
+A Comment asking what supports a claim. It holds its Revision open until the author answers
+it with a Reference or the person who asked withdraws it.
+_Avoid_: citation needed, fact check, flag, blocker
+
+**Conflict**:
+A Block that the Draft and a Revision both changed, in different ways, since the Revision
+started. The person Accepting picks one side.
+_Avoid_: collision, clash, Stale (a Stale Proposal is refused, where a Conflict is settled)
+
 ## Homes and lifecycle
 
 **Article Agent**:

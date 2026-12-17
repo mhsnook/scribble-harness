@@ -1,0 +1,168 @@
+# Versions and Revisions
+
+An experiment. The writer saves Versions of the Draft, writes a Revision apart from the
+Draft, and submits it for the Team to read, comment on, and Accept. It is a pull request
+for prose, and it is built for articles that state facts and name their sources.
+[`context.md`](./context.md) fixes the words.
+
+This file is the contract the modules are built against. Sections marked **Not built** say
+what is designed and absent.
+
+## The loop
+
+1. The writer saves a **Version** of the Draft. A Version is the Draft's Blocks and the
+   Plan's References as they stood at that moment, with a one-line message.
+2. Someone starts a **Revision** from the newest Version. A Revision has its own copy of
+   the Draft, so writing in it changes nothing the Draft Panel shows.
+3. The author writes in the Revision and saves Versions of it as they go.
+4. The author submits the Revision. The Team reads its **Redline** — what it changes,
+   paragraph by paragraph — and leaves **Comments** beside the paragraphs.
+5. A reader who doubts a claim leaves a **Source request**. The author answers it with a
+   Reference from the Plan.
+6. The Team Accepts the Revision or Declines it. Accepting writes the Revision's changes
+   into the Draft and records a new Version. Declining changes nothing, and the Revision
+   stays readable.
+
+## Where each thing lives
+
+| Thing                                     | Home                                                 |
+| ----------------------------------------- | ---------------------------------------------------- |
+| A Version's content                       | A commit in the Article's Cloudflare Artifacts repo  |
+| The Draft                                 | The `block` table, as before                         |
+| A Revision's copy of the Draft            | The `revision_block` table in the Article Agent      |
+| The `version`, `revision`, `comment` rows | Article Agent SQLite, synced as party-db collections |
+
+Git holds content and history. SQLite holds everything the Team rules on, because a ruling
+is a guarded row write and a synced row reaches the other person without a reload
+([`sync.md`](./sync.md)). A `version` row repeats a commit's hash, message, author and time,
+so that the list of Versions is a live query and no screen waits on git to draw it.
+
+One Artifacts repo per Article, named for the Article id and created when the first Version
+is saved. The Draft's Versions are commits on `main`. A Revision's Versions are commits on a
+branch named for the Revision id. Accepting a Revision writes a merge commit on `main` with
+both heads as parents.
+
+The Artifacts binding creates repos, mints tokens, and reads commits. It cannot write a
+commit, because Artifacts takes writes over the Git protocol alone, so the Article Agent
+writes with `isomorphic-git` over an in-memory filesystem.
+
+## What a Version holds
+
+```
+draft/order.json          the Block ids in reading order, one per line
+draft/blocks/<id>.json    one Block's editor JSON
+references/<id>.json      one Reference from the Plan
+```
+
+One file per Block keeps a commit's change set equal to the paragraphs that changed, which
+is the unit the Redline and the merge both work in. The JSON is written with sorted keys
+and fixed indentation, so that equal content gives an equal blob hash.
+
+`src/shared/version/` owns this shape. A **snapshot** is the in-memory value — the ordered
+Block ids, each Block's JSON, and the References — and the module turns a snapshot into
+files and back. Nothing else names a path.
+
+## The Redline
+
+A Redline compares two snapshots and answers with one entry per Block, in reading order:
+unchanged, added, removed, or changed. A changed Block carries a word-level comparison of
+its text. Formatting-only changes count as changed and say so, because a Block's JSON
+differs even where its words do not.
+
+The comparison is a pure function in `src/shared/version/`, so the server, the client, and
+a test all get the same answer from the same two snapshots.
+
+A Revision's Redline has two bases: the Version the Revision started from, which shows what
+the author did, and the Draft as it stands, which shows what Accepting would do.
+
+## Accepting
+
+Accepting is a three-way merge of snapshots: the Version the Revision started from, the
+Draft now, and the Revision's newest Version. It runs per Block.
+
+- A Block changed on one side takes that side.
+- A Block changed the same way on both sides takes either.
+- A Block changed differently on both sides, or changed on one and removed on the other,
+  is a **conflict**. The person Accepting picks a side for each one.
+- A Block added in the Revision lands after the nearest Block before it that the Draft
+  still holds.
+
+The merge is a pure function too. It answers with the merged snapshot or the list of
+conflicts, and takes the picks as an argument on the second call.
+
+Accepting runs in this order, and stops at the first step that fails:
+
+1. Save a Version of the Draft if it has changed since its newest Version, so the merge
+   reads a commit and nothing typed since is lost.
+2. Merge. Refuse if a conflict has no pick, or a Source request is open.
+3. Push the merge commit to `main`.
+4. Write the merged Blocks to the `block` table, keeping every Block id, so a Note
+   anchored to a paragraph still points at it.
+5. Mark the Revision `accepted`.
+
+The Article Agent writes the Draft in step 4, which the client alone does everywhere else
+([`draft.md`](./draft.md)). A Draft Panel open in another tab holds the Blocks from before
+the merge, and its next save writes the paragraphs the writer touched there over the merged
+ones. The Draft is last-write-wins per Block already, so this is the same loss two tabs
+have today, at a moment that is easier to hit. Syncing the Draft as a collection removes it.
+
+The References in a Revision's Versions are a record and take no part in the merge. A
+Revision cannot add, change, or remove a Reference; the Plan Panel does that, for the whole
+Article.
+
+## Comments
+
+A person writes a Comment. The Guide writes a Note, and the two stay separate records so
+that neither needs the other's rules: a Note is ruled Accepted or Declined, and a Comment is
+open or resolved.
+
+A Comment belongs to one Revision and points at a run of Blocks or at the whole Revision,
+with the anchor shape a Note uses. It is stored outside the prose, in the `comment` table,
+so writing one changes no Block and needs no new mark in the editor's schema.
+
+A **Source request** is a Comment of type `source_request`. It holds the Revision open:
+Accepting is refused while one is unresolved. The author answers it by naming a Reference
+from the Plan, which resolves it and keeps the Reference id on the row. The person who asked
+may also withdraw it.
+
+## Who wrote it
+
+The app holds no identity yet ([`architecture.md`](./architecture.md) §4.8). Until it does,
+each person types a name once, the browser keeps it in `localStorage`, and every Version,
+Revision and Comment carries the name it was written under. Nothing verifies it. Both people
+may read and write everything, so the name says who to ask and guards nothing.
+
+## States
+
+A Revision is `drafting`, `submitted`, `accepted`, or `declined`.
+
+- `drafting` to `submitted`: the author submits. It needs at least one Version.
+- `submitted` to `drafting`: the author withdraws it to keep writing.
+- `submitted` to `accepted`: the steps above.
+- `drafting` or `submitted` to `declined`. A Declined Revision restores to `drafting`.
+
+An Accepted Revision is final. Its Versions stay in the repo and its Redline stays readable.
+
+## The screens
+
+Two routes under the Article, reached from the Article bar:
+
+- `/a/:articleId/revisions` lists the Draft's Versions and the Article's Revisions, saves a
+  Version of the Draft, and starts a Revision.
+- `/a/:articleId/revisions/:revisionId` is one Revision. It holds three views: writing, the
+  Redline with its Comments, and the conversation — the description, the Versions saved,
+  the Comments in order, and the box that Accepts or Declines.
+
+A Version of the Draft opens read-only, and any two Versions open as a Redline.
+
+## Not built
+
+- **The Guide reading a Revision.** A Review scoped to a Revision's changed paragraphs,
+  asked to flag a claim no Reference supports, would be this feature's automated check. A
+  Review reads the Draft's own Blocks today.
+- **Citations in the prose.** Nothing links a sentence to a Reference inside the Draft, so
+  a Source request is answered beside the paragraph. A citation mark would change the
+  editor's schema for the Draft Panel as well ([ADR 0003](./adr/0003-the-draft-editor.md)).
+- **References that change with a Revision.** See Accepting.
+- **Bringing the Draft's newer changes into a Revision.** A conflict is settled at Accept
+  time, by picking a side.

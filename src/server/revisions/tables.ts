@@ -61,7 +61,7 @@ export function createRevisionTables(sql: SqlStorage): void {
 	sql.exec(`CREATE INDEX IF NOT EXISTS comment_by_revision ON comment (revision_id, seq)`)
 
 	// A Revision's own copy of the Draft, in the shape of the `block` table. Not
-	// synced: it is read and written over RPC, as the Draft is.
+	// synced, because it is read and written over RPC, as the Draft is.
 	sql.exec(`
 		CREATE TABLE IF NOT EXISTS revision_block (
 			revision_id TEXT NOT NULL,

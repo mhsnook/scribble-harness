@@ -118,15 +118,20 @@ describe('the Revision state machine', () => {
 
 describe('Comment guards', () => {
 	it('replies to a Comment that opens a thread on the same Revision', () => {
-		expect(cannotReply(comment(), 'c1', 'rev1')).toBeNull()
+		expect(cannotReply(comment(), 'c1', 'rev1', 'comment')).toBeNull()
 	})
 
 	it('refuses a reply to a missing Comment, another Revision, or a reply', () => {
-		expect(cannotReply(undefined, 'c9', 'rev1')).toBe('No Comment carries the id c9.')
-		expect(cannotReply(comment(), 'c1', 'rev2')).toBe(
+		expect(cannotReply(undefined, 'c9', 'rev1', 'comment')).toBe(
+			'No Comment carries the id c9.',
+		)
+		expect(cannotReply(comment(), 'c1', 'rev1', 'source_request')).toBe(
+			'A reply is a plain Comment, so it cannot be a Source request.',
+		)
+		expect(cannotReply(comment(), 'c1', 'rev2', 'comment')).toBe(
 			'Comment c1 belongs to another Revision.',
 		)
-		expect(cannotReply(comment({ parentId: 'c0' }), 'c1', 'rev1')).toMatch(
+		expect(cannotReply(comment({ parentId: 'c0' }), 'c1', 'rev1', 'comment')).toMatch(
 			/another reply/,
 		)
 	})

@@ -1,8 +1,10 @@
 import { env } from 'cloudflare:test'
+import git from 'isomorphic-git'
 import webHttp from 'isomorphic-git/http/web'
 import type { HttpClient } from 'isomorphic-git/http/web'
 import { describe, expect, it } from 'vitest'
 
+import { MemoryFS } from '../../src/server/versions/memory-fs'
 import {
 	StaleHeadError,
 	StoreBusyError,
@@ -382,6 +384,42 @@ describe('versionStore', () => {
 			).rejects.toBeInstanceOf(StoreBusyError)
 			expect(waits).toHaveLength(4)
 		})
+
+		it('and answers with the commit when the busy push had in fact landed', async () => {
+			// The push reaches Artifacts and moves the branch, and the answer comes back
+			// busy, so the retry finds its own commit at the head.
+			let landedBusy = false
+			const http: HttpClient = {
+				request: async (request) => {
+					const response = await webHttp.request(request)
+					if (request.method !== 'POST' || landedBusy) return response
+					landedBusy = true
+					for await (const _chunk of response.body ?? []) {
+						// Read to the end, so the push is whole before it answers busy.
+					}
+					return {
+						...response,
+						statusCode: 503,
+						statusMessage: 'Service Unavailable',
+						headers: {},
+						body: (async function* () {})(),
+					}
+				},
+			}
+			const articleId = newArticle()
+			const store = versionStore(env.ARTIFACTS, articleId, { http, wait: async () => {} })
+
+			const { oid } = await store.commit({
+				branch: 'main',
+				parents: [],
+				files,
+				message: 'm',
+				author: 'a',
+			})
+
+			expect(landedBusy).toBe(true)
+			expect(await versionStore(env.ARTIFACTS, articleId).head('main')).toBe(oid)
+		})
 	})
 
 	it('names the repo for the Article and refuses an id no repo name can hold', () => {
@@ -530,4 +568,114 @@ describe('the cost of a long Article', () => {
 		// The local simulator answers a blob read in about 25 ms whatever the
 		// concurrency, so the 150 reads take seconds here.
 	}, 30_000)
+})
+
+// These two pin isomorphic-git, not the store, because the store is built on
+// what they show: it marks every commit shallow, and it checks the advertised
+// head before it sends a pack.
+describe('what isomorphic-git does on a push to Artifacts', () => {
+	const author = {
+		name: 'Pin',
+		email: 'pin@scribble.invalid',
+		timestamp: 1_700_000_000,
+		timezoneOffset: 0,
+	}
+
+	/** Writes a commit holding one file into a fresh repo that holds no other object. */
+	async function build(text: string, parents: string[], shallow = true) {
+		const fs = new MemoryFS()
+		const gitdir = '/repo.git'
+		await git.init({ fs, gitdir, bare: true, defaultBranch: 'main' })
+		const blob = await git.writeBlob({
+			fs,
+			gitdir,
+			blob: new TextEncoder().encode(text),
+		})
+		const tree = await git.writeTree({
+			fs,
+			gitdir,
+			tree: [{ mode: '100644', path: 'a.txt', oid: blob, type: 'blob' }],
+		})
+		const oid = await git.writeCommit({
+			fs,
+			gitdir,
+			commit: {
+				tree,
+				parent: parents,
+				author,
+				committer: author,
+				message: 'm\n',
+			},
+		})
+		if (shallow) await fs.promises.writeFile(`${gitdir}/shallow`, `${oid}\n`)
+		return { fs, gitdir, oid }
+	}
+
+	/** Pushes with force and no `onPrePush` check, so whatever the remote holds is replaced. */
+	async function push(
+		name: string,
+		branch: string,
+		built: Awaited<ReturnType<typeof build>>,
+	) {
+		using repo = await env.ARTIFACTS.get(name)
+		const { remote } = await repo.info()
+		const token = await repo.createToken('write', 600)
+		await git.writeRef({
+			fs: built.fs,
+			gitdir: built.gitdir,
+			ref: `refs/heads/${branch}`,
+			value: built.oid,
+			force: true,
+		})
+		await git.push({
+			fs: built.fs,
+			gitdir: built.gitdir,
+			http: webHttp,
+			url: remote,
+			ref: branch,
+			force: true,
+			headers: { Authorization: `Bearer ${token.plaintext}` },
+		})
+	}
+
+	async function log(name: string, branch: string): Promise<string[]> {
+		using repo = await env.ARTIFACTS.get(name)
+		return (await repo.log({ ref: branch })).map((commit) => commit.hash)
+	}
+
+	async function newRepo(): Promise<string> {
+		const name = `pin-${crypto.randomUUID()}`
+		await env.ARTIFACTS.create(name, { setDefaultBranch: 'main' })
+		return name
+	}
+
+	it('needs the shallow marker when a parent is on the remote but is no tip', async () => {
+		const name = await newRepo()
+		const first = await build('one\n', [])
+		await push(name, 'main', first)
+		await push(name, 'main', await build('two\n', [first.oid]))
+
+		// A branch from `first`, which main has moved past.
+		const unmarked = await build('side\n', [first.oid], false)
+		await expect(push(name, 'side', unmarked)).rejects.toMatchObject({
+			code: 'NotFoundError',
+			data: { what: first.oid },
+		})
+
+		const marked = await build('side\n', [first.oid])
+		await push(name, 'side', marked)
+		expect(await log(name, 'side')).toEqual([marked.oid, first.oid])
+	})
+
+	it('overwrites the branch on a forced push that nothing checks against the advertised head', async () => {
+		const name = await newRepo()
+		const first = await build('one\n', [])
+		await push(name, 'main', first)
+		await push(name, 'main', await build('two\n', [first.oid]))
+
+		const stale = await build('stale\n', [first.oid])
+		await push(name, 'main', stale)
+
+		expect((await log(name, 'main'))[0]).toBe(stale.oid)
+	})
 })

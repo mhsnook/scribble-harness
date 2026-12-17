@@ -11,7 +11,6 @@ import { z } from 'zod'
 
 import { chatRequestBody } from '../shared/chat'
 import {
-	type BlockJson,
 	type BlockRow,
 	checkChangeSize,
 	type DraftChange,
@@ -73,6 +72,7 @@ import {
 	toRound,
 } from '../shared/sync'
 import type { Snapshot } from '../shared/version'
+import { putDraftBlock, readDraftBlocks } from './blocks'
 import { chatTurn } from './llm/chat-turn'
 import { model } from './llm/model'
 import { reviewTurn } from './llm/review'
@@ -81,20 +81,6 @@ import { webSearch, type WebSearch } from './llm/search'
 import { Revisions } from './revisions/revisions'
 import { createRevisionTables } from './revisions/tables'
 import { type VersionStore, versionStore } from './versions/store'
-
-/** One Block row as SQLite returns it. `this.sql` asserts the row type rather
- * than checking it, and this class is the table's only writer, so the columns
- * are stated as what `saveBlocks` parsed before writing them. */
-type BlockDbRow = {
-	id: string
-	ord: number
-	json: string
-	updated_at: number
-}
-
-function toBlock(row: BlockDbRow): BlockRow {
-	return { id: row.id, ord: row.ord, json: JSON.parse(row.json) as BlockJson }
-}
 
 /** The connection tag on party-db subscribers. A tag survives hibernation,
  * so `broadcast` and the core's fan-out both look connections up by it. */
@@ -588,7 +574,7 @@ export class ArticleAgent extends AIChatAgent<Env, Plan> implements RevisionsRpc
 	 * "nothing here" — so this answers rather than throwing. */
 	@callable()
 	listBlocks(): BlockRow[] {
-		return this.sql<BlockDbRow>`SELECT * FROM block ORDER BY ord`.map(toBlock)
+		return readDraftBlocks(this.ctx.storage.sql)
 	}
 
 	/**
@@ -616,16 +602,7 @@ export class ArticleAgent extends AIChatAgent<Env, Plan> implements RevisionsRpc
 			this.sql`DELETE FROM block WHERE id = ${id}`
 		}
 
-		for (const block of blocks) {
-			this.sql`
-				INSERT INTO block (id, ord, json, updated_at)
-				VALUES (${block.id}, ${block.ord}, ${JSON.stringify(block.json)}, ${savedAt})
-				ON CONFLICT(id) DO UPDATE SET
-					ord = excluded.ord,
-					json = excluded.json,
-					updated_at = excluded.updated_at
-			`
-		}
+		for (const block of blocks) putDraftBlock(this.ctx.storage.sql, block, savedAt)
 
 		return { savedAt, written: blocks.length, removed: removed.length }
 	}

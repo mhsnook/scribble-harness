@@ -23,7 +23,7 @@ export function referencePath(id: string): string {
 }
 
 /** A Block or Reference id becomes one file name, so it may not hold a slash or
- * be a name the filesystem reserves. The ids the app mints are UUIDs. */
+ * be a name the filesystem reserves. The UUIDs the app mints always pass. */
 const fileIdPattern = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/
 
 function checkFileId(id: string, what: 'Block' | 'Reference'): void {

@@ -88,9 +88,10 @@ const BLOB_READS_AT_ONCE = 6
 /** The Artifacts repo name for an Article. */
 export function repoNameFor(articleId: string): string {
 	const name = `article-${articleId}`
-	// Artifacts' naming rule: a letter or digit, then letters, digits, `.`, `_`, `-`.
-	// The 63-character ceiling is the one Artifacts sets for a namespace, because
-	// its docs give none for a repo.
+	// Checks the name against Artifacts' naming rule, so that an id it would refuse
+	// fails here with the Article named: a letter or digit, then letters, digits,
+	// `.`, `_`, `-`. The ceiling is the 63 characters Artifacts sets for a
+	// namespace, because its docs give none for a repo.
 	if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,62}$/.test(name)) {
 		throw new Error(`No Artifacts repo name can hold the Article id ${articleId}.`)
 	}
@@ -194,11 +195,15 @@ export function versionStore(
 				})
 			} catch (error) {
 				if (gitCode(error) === 'UserCanceledError') {
+					// The head is this commit when an earlier try landed and Artifacts
+					// still answered busy, so the commit is written.
+					if (advertised === built.oid) return { oid: built.oid }
 					throw new StaleHeadError(input.branch, expected, advertised)
 				}
 				if (refRefused(error)) {
-					// The remote refused the ref update, so either the branch moved after
-					// discovery or it lacks a parent; only a fresh read tells which.
+					// Reads the head again when the remote refused the ref update, because
+					// either the branch moved after discovery or the repo lacks a parent,
+					// and only a fresh read tells which.
 					const now = await head(input.branch)
 					if (now !== advertised) throw new StaleHeadError(input.branch, expected, now)
 				}

@@ -1,7 +1,6 @@
 import type { SequencedBatch, WriteBatch } from 'party-db'
 
 import {
-	type BlockJson,
 	type BlockRow,
 	checkChangeSize,
 	type DraftChange,
@@ -64,6 +63,7 @@ import {
 	snapshotToBlocks,
 	snapshotToFiles,
 } from '../../shared/version'
+import { type BlockDbRow, putDraftBlock, readDraftBlocks, toBlock } from '../blocks'
 import { StaleHeadError, type StoredCommit, type VersionStore } from '../versions/store'
 import { draftDelta, landedDraft } from './landing'
 import { cachedFiles, cacheFiles } from './version-cache'
@@ -86,8 +86,6 @@ const STALE_HEAD_RETRIES = 3
 /** How far back `adoptOrphans` walks, so that a repo with no rows at all does not
  * read its whole history in one call. */
 const ORPHANS_AT_MOST = 20
-
-type BlockDbRow = { id: string; ord: number; json: string; updated_at: number }
 
 /**
  * Versions, Revisions and Comments — `docs/revisions.md`. The Article Agent holds
@@ -221,8 +219,8 @@ export class Revisions implements RevisionsRpc {
 		return this.revisionBlocks(revision.id)
 	}
 
-	/** Not serial, because it runs no `await`: its guard and its write cannot be split
-	 * by another call. */
+	/** Not serial, because it runs no `await`, so no other call can fall between its
+	 * guard and its write. */
 	async saveRevisionBlocks(revisionId: unknown, change: unknown): Promise<DraftSaved> {
 		const revision = this.revision(revisionId)
 		const { blocks, removed } = draftChangeSchema.parse(change) as DraftChange
@@ -284,12 +282,50 @@ export class Revisions implements RevisionsRpc {
 		)
 	}
 
+	/** Saves a Version of what was typed since the Revision's newest Version first,
+	 * because the Redline and Accepting read that Version and not `revision_block`. */
 	submitRevision(id: unknown): Promise<Revision> {
-		return this.move(id, cannotSubmit, (revision, now) => ({
-			...revision,
-			state: 'submitted',
-			submittedAt: now,
-		}))
+		const revisionId = idSchema.parse(id)
+
+		return this.serial(() =>
+			this.onFreshHead(revisionId, async () => {
+				const revision = this.revision(revisionId)
+				if (revision.state !== 'drafting') refuse(cannotSubmit(revision))
+
+				const parent = revision.headOid ?? revision.baseOid
+				const typed = snapshotFromBlocks(
+					this.revisionBlocks(revisionId),
+					this.host.references(),
+				)
+				const unsaved = !sameBlocks(typed, await this.snapshotOf(parent))
+				if (!unsaved) refuse(cannotSubmit(revision))
+
+				const version = unsaved
+					? await this.writeVersion({
+							branch: revisionId,
+							parents: [parent],
+							snapshot: typed,
+							message: `Saved before submitting Revision “${revision.title}”`,
+							author: revision.author,
+							revisionId,
+						})
+					: null
+				const now = Date.now()
+				const submitted: Revision = {
+					...revision,
+					headOid: version?.oid ?? revision.headOid,
+					state: 'submitted',
+					submittedAt: now,
+					updatedAt: now,
+				}
+				await this.host.commit([
+					...(version === null ? [] : [versionBatch(version)]),
+					revisionBatch('update', submitted),
+				])
+
+				return submitted
+			}),
+		)
 	}
 
 	withdrawRevision(id: unknown): Promise<Revision> {
@@ -344,17 +380,11 @@ export class Revisions implements RevisionsRpc {
 		const revisionId = idSchema.parse(id)
 		const asked = acceptRevisionRequestSchema.parse(request)
 
-		return this.serial(async () => {
-			for (let attempt = 0; ; attempt++) {
-				try {
-					return await this.acceptOnce(revisionId, asked.picks, asked.author, attempt > 0)
-				} catch (error) {
-					if (!(error instanceof StaleHeadError)) throw error
-					if (attempt === STALE_HEAD_RETRIES) throw headKeptMoving(error)
-					await this.adoptOrphans(error.branch)
-				}
-			}
-		})
+		return this.serial(() =>
+			this.onFreshHead(MAIN, (retrying) =>
+				this.acceptOnce(revisionId, asked.picks, asked.author, retrying),
+			),
+		)
 	}
 
 	private async acceptOnce(
@@ -364,7 +394,8 @@ export class Revisions implements RevisionsRpc {
 		retrying: boolean,
 	): Promise<Revision> {
 		const revision = this.revision(id)
-		// The merge an earlier pass pushed, which `adoptOrphans` has since landed.
+		// Answers with the Revision when `adoptOrphans` has landed the merge an earlier
+		// pass pushed, so a retry writes no second merge.
 		if (retrying && revision.state === 'accepted') return revision
 
 		// Steps 1 and 2 read the same Draft, so the refusals of step 2 come first and a
@@ -413,7 +444,7 @@ export class Revisions implements RevisionsRpc {
 	 * Lands `merged` on the Draft as it stands and marks the Revision Accepted.
 	 * `base` is the Draft the merge commit was built from. Reading the `block` table
 	 * and writing it share one synchronous transaction, so an autosave cannot land
-	 * between them; one that landed earlier is kept by `landedDraft`.
+	 * between them, and `landedDraft` keeps one that landed earlier.
 	 *
 	 * Runs again when `adoptOrphans` finds a merge that a lost call pushed. A merge
 	 * that `landed_merge` records is not landed twice, because the writer may have
@@ -439,19 +470,7 @@ export class Revisions implements RevisionsRpc {
 			)
 			const { upserts, removed } = draftDelta(live, landed)
 			for (const id of removed) this.sql.exec(`DELETE FROM block WHERE id = ?`, id)
-			for (const block of upserts) {
-				this.sql.exec(
-					`INSERT INTO block (id, ord, json, updated_at) VALUES (?, ?, ?, ?)
-					ON CONFLICT (id) DO UPDATE SET
-						ord = excluded.ord,
-						json = excluded.json,
-						updated_at = excluded.updated_at`,
-					block.id,
-					block.ord,
-					JSON.stringify(block.json),
-					Date.now(),
-				)
-			}
+			for (const block of upserts) putDraftBlock(this.sql, block, Date.now())
 			this.sql.exec(
 				`INSERT INTO landed_merge (oid, landed_at) VALUES (?, ?)`,
 				merge.oid,
@@ -478,13 +497,16 @@ export class Revisions implements RevisionsRpc {
 	private async readForAccept(revision: Revision, picks: Picks) {
 		const newest = this.newestDraftVersion()
 		const draft = this.draftSnapshot()
-		const base = await this.snapshotOf(revision.baseOid)
-		const head =
-			revision.headOid === null ? base : await this.snapshotOf(revision.headOid)
+		const read = await this.snapshotsOf([
+			revision.baseOid,
+			revision.headOid ?? revision.baseOid,
+			newest?.oid ?? revision.baseOid,
+		])
+		const base = read.get(revision.baseOid)!
+		const head = read.get(revision.headOid ?? revision.baseOid)!
 		const merge: MergeResult = mergeSnapshots({ base, draft, revision: head }, picks)
 		const comments = this.commentsOf(revision.id)
-		const draftUnsaved =
-			newest === null || !sameJson(draft, await this.snapshotOf(newest.oid))
+		const draftUnsaved = newest === null || !sameJson(draft, read.get(newest.oid))
 
 		return {
 			newest,
@@ -507,11 +529,13 @@ export class Revisions implements RevisionsRpc {
 			refuse(cannotComment(revision))
 			if (asked.parentId !== undefined) {
 				refuse(
-					cannotReply(this.findComment(asked.parentId) ?? undefined, asked.parentId, id),
+					cannotReply(
+						this.findComment(asked.parentId) ?? undefined,
+						asked.parentId,
+						id,
+						asked.type,
+					),
 				)
-				if (asked.type === 'source_request') {
-					throw new Error('A reply is a plain Comment, so it cannot be a Source request.')
-				}
 			}
 
 			const comment: Comment = {
@@ -649,22 +673,26 @@ export class Revisions implements RevisionsRpc {
 
 		if (versions.length > 1)
 			await this.host.commit([versionBatch(...versions.slice(0, -1))])
+		const read = await this.snapshotsOf([newest.parentOids[0]!, newest.oid])
 		await this.landMerge(
 			merged,
 			newest,
-			await this.snapshotOf(newest.parentOids[0]!),
-			await this.snapshotOf(newest.oid),
+			read.get(newest.parentOids[0]!)!,
+			read.get(newest.oid)!,
 			newest.author,
 			newest.createdAt,
 		)
 	}
 
 	/** Runs `work` again after recording what moved `branch`, a bounded number of
-	 * times. */
-	private async onFreshHead<T>(branch: string, work: () => Promise<T>): Promise<T> {
+	 * times. `retrying` is true on every run after the first. */
+	private async onFreshHead<T>(
+		branch: string,
+		work: (retrying: boolean) => Promise<T>,
+	): Promise<T> {
 		for (let attempt = 0; ; attempt++) {
 			try {
-				return await work()
+				return await work(attempt > 0)
 			} catch (error) {
 				if (!(error instanceof StaleHeadError)) throw error
 				if (attempt === STALE_HEAD_RETRIES) throw headKeptMoving(error)
@@ -675,7 +703,7 @@ export class Revisions implements RevisionsRpc {
 
 	// Shared steps
 
-	/** A Version of the Draft, unless nothing changed since the newest one: then
+	/** Writes a Version of the Draft. When nothing changed since the newest one,
 	 * `refuse` throws and `skip` answers with the newest. */
 	private async saveDraft(
 		asked: SaveVersionRequest,
@@ -730,6 +758,14 @@ export class Revisions implements RevisionsRpc {
 			acceptedRevisionId: null,
 			createdAt: Date.now(),
 		}
+	}
+
+	/** Each distinct oid's snapshot, read at once. */
+	private async snapshotsOf(oids: readonly string[]): Promise<Map<string, Snapshot>> {
+		const distinct = [...new Set(oids)]
+		const snapshots = await Promise.all(distinct.map((oid) => this.snapshotOf(oid)))
+
+		return new Map(distinct.map((oid, index) => [oid, snapshots[index]!]))
 	}
 
 	private async snapshotOf(oid: string): Promise<Snapshot> {
@@ -839,7 +875,7 @@ export class Revisions implements RevisionsRpc {
 	}
 
 	private draftRows(): BlockRow[] {
-		return this.rows<BlockDbRow>(`SELECT * FROM block ORDER BY ord`).map(toBlock)
+		return readDraftBlocks(this.sql)
 	}
 
 	private revisionBlocks(revisionId: string): BlockRow[] {
@@ -865,15 +901,11 @@ export class Revisions implements RevisionsRpc {
 		)
 	}
 
-	/** `exec` asserts the row type rather than checking it, and this module is the
+	/** Casts each row to `T` unchecked, which holds as long as this module stays the
 	 * only writer of these tables. */
 	private rows<T>(query: string, ...bindings: (string | number | null)[]): T[] {
 		return this.sql.exec(query, ...bindings).toArray() as unknown as T[]
 	}
-}
-
-function toBlock(row: BlockDbRow): BlockRow {
-	return { id: row.id, ord: row.ord, json: JSON.parse(row.json) as BlockJson }
 }
 
 /** Throws a guard's sentence, when it has one. */

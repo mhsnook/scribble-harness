@@ -4,7 +4,7 @@ import type { Files } from '../versions/store'
  * A read-through cache of each Version's files in the Article Agent's SQLite, keyed
  * by commit oid. Reading a Version from Artifacts costs one binding call per file, and
  * a commit never changes, so a cached copy cannot go stale. Artifacts stays the
- * source of truth: a missing or incomplete entry is read from there again.
+ * source of truth, so a missing or incomplete entry is read from there again.
  */
 
 /** Characters per row. A character is at most four bytes of UTF-8, so a part stays

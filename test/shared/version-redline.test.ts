@@ -294,7 +294,8 @@ describe('a changed Block that has lines', () => {
 		})
 	})
 
-	it('leaves blockText joining the lines with nothing between them', () => {
-		expect(blockText(list('one', 'two'))).toBe('onetwo')
+	it('has blockText join the lines with a space, so list items stay apart', () => {
+		expect(blockText(list('one', 'two'))).toBe('one two')
+		expect(blockText(broken('one', 'two'))).toBe('one two')
 	})
 })

@@ -61,24 +61,20 @@ export const draftChangeSchema = z.strictObject({
  * holds `content`, and a leaf holds `text` — so it does not need to know which node
  * types exist. A Block with no text, a section break for instance, reads as an
  * empty string, and the caller decides what to do with that.
+ *
+ * Its lines are joined with a space, so the last word of one list item and the
+ * first of the next stay two words.
  */
 export function blockText(json: BlockJson): string {
-	const node = json as { text?: unknown; content?: unknown }
-
-	if (typeof node.text === 'string') return node.text
-	if (!Array.isArray(node.content)) return ''
-
-	return node.content.map((child) => blockText(child as BlockJson)).join('')
+	return blockLines(json)
+		.filter((line) => line !== '')
+		.join(' ')
 }
 
 /**
  * The lines one Block is drawn in, with the formatting dropped: one per list item
  * or quoted paragraph, and a new line at each hard break. A Block with no text has
  * none.
- *
- * `blockText` joins these with nothing between them, so the last word of one list
- * item and the first of the next run together. A comparison of words reads the
- * lines instead, joined by a line break.
  */
 export function blockLines(json: BlockJson): string[] {
 	const node = json as { text?: unknown; content?: unknown }

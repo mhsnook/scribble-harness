@@ -1,12 +1,13 @@
 import { diffArrays, diffWordsWithSpace } from 'diff'
 
-import { type BlockJson, blockText } from '../draft'
+import { type BlockJson, lineText } from '../draft'
 import type { Reference } from '../plan/schema'
 import { own, sameJson, type Snapshot } from './snapshot'
 
 /** A Redline — `docs/revisions.md`, "The Redline". */
 
-/** One stretch of a changed Block's text. The `same` and `removed` runs join back
+/** One stretch of a changed Block's text, as `lineText` reads it, so a run may hold
+ * the line break between two list items. The `same` and `removed` runs join back
  * into the text before, and the `same` and `added` runs into the text after. */
 export type WordRun = { kind: 'same' | 'added' | 'removed'; text: string }
 
@@ -80,8 +81,9 @@ function blockEntry(
 		return { kind: 'unchanged', blockId, json: after, moved: isMoved }
 	}
 
-	const beforeText = blockText(before)
-	const afterText = blockText(after)
+	// Compared line by line, so that a list's items stay apart as words.
+	const beforeText = lineText(before)
+	const afterText = lineText(after)
 
 	return {
 		kind: 'changed',

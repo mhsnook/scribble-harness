@@ -72,6 +72,41 @@ export function blockText(json: BlockJson): string {
 }
 
 /**
+ * The lines one Block is drawn in, with the formatting dropped: one per list item
+ * or quoted paragraph, and a new line at each hard break. A Block with no text has
+ * none.
+ *
+ * `blockText` joins these with nothing between them, so the last word of one list
+ * item and the first of the next run together. A comparison of words reads the
+ * lines instead, joined by a line break.
+ */
+export function blockLines(json: BlockJson): string[] {
+	const node = json as { text?: unknown; content?: unknown }
+
+	if (typeof node.text === 'string') return [node.text]
+	if (!Array.isArray(node.content)) return []
+
+	const children = node.content as { type?: unknown; text?: unknown }[]
+	const inline = children.some(
+		(child) => typeof child.text === 'string' || child.type === 'hardBreak',
+	)
+	if (!inline) return children.flatMap((child) => blockLines(child as BlockJson))
+
+	const lines = ['']
+	for (const child of children) {
+		if (child.type === 'hardBreak') lines.push('')
+		else lines[lines.length - 1] += blockText(child as BlockJson)
+	}
+
+	return lines
+}
+
+/** A Block's lines joined by a line break: the text a Redline compares. */
+export function lineText(json: BlockJson): string {
+	return blockLines(json).join('\n')
+}
+
+/**
  * Where each Block sits, numbered from 1. Takes the Blocks already in reading
  * order, which is what `listBlocks` answers with.
  *

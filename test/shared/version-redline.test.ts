@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { type BlockJson, blockLines, blockText, lineText } from '../../src/shared/draft'
 import {
 	type RedlineEntry,
 	redline,
@@ -208,5 +209,69 @@ describe('word runs', () => {
 
 		expect(sideText(runs, 'before')).toBe(before)
 		expect(sideText(runs, 'after')).toBe(after)
+	})
+})
+
+describe('a changed Block that has lines', () => {
+	const text = (value: string) => ({ type: 'text', text: value })
+	const list = (...items: string[]): BlockJson => ({
+		type: 'bulletList',
+		content: items.map((item) => ({
+			type: 'listItem',
+			content: [{ type: 'paragraph', content: [text(item)] }],
+		})),
+	})
+	const broken = (...lines: string[]): BlockJson => ({
+		type: 'paragraph',
+		content: lines.flatMap((line, index) =>
+			index === 0 ? [text(line)] : [{ type: 'hardBreak' }, text(line)],
+		),
+	})
+
+	function runsOf(before: BlockJson, after: BlockJson): WordRun[] {
+		const entry = redline(
+			{ order: ['b1'], blocks: { b1: before }, references: {} },
+			{ order: ['b1'], blocks: { b1: after }, references: {} },
+		).entries[0]
+		if (entry.kind !== 'changed') throw new Error(`b1 is ${entry.kind}`)
+		return entry.runs
+	}
+
+	it('reads one line per list item and one per hard break', () => {
+		expect(blockLines(list('one', 'two'))).toEqual(['one', 'two'])
+		expect(blockLines(broken('first', 'second'))).toEqual(['first', 'second'])
+		expect(blockLines({ type: 'horizontalRule' })).toEqual([])
+	})
+
+	it('keeps the last word of one item apart from the first of the next', () => {
+		const runs = runsOf(
+			list('a design board', 'a heritage review'),
+			list('a design board', 'a heritage consultation'),
+		)
+
+		expect(runs).toContainEqual({ kind: 'removed', text: 'review' })
+		expect(runs.some((run) => run.text.includes('boarda'))).toBe(false)
+	})
+
+	it('joins its runs back into the lines of each side', () => {
+		const before = list('one', 'two', 'three')
+		const after = list('one', 'two and a half', 'four')
+		const runs = runsOf(before, after)
+
+		expect(sideText(runs, 'before')).toBe(lineText(before))
+		expect(sideText(runs, 'after')).toBe(lineText(after))
+	})
+
+	it('calls splitting a line in two a change of words, not of formatting', () => {
+		const entry = redline(
+			{ order: ['b1'], blocks: { b1: broken('one two') }, references: {} },
+			{ order: ['b1'], blocks: { b1: broken('one', 'two') }, references: {} },
+		).entries[0]
+
+		expect(entry).toMatchObject({ kind: 'changed', formattingOnly: false })
+	})
+
+	it('leaves blockText joining the lines with nothing between them', () => {
+		expect(blockText(list('one', 'two'))).toBe('onetwo')
 	})
 })

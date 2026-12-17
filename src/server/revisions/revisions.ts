@@ -382,17 +382,11 @@ export class Revisions implements RevisionsRpc {
 		const revisionId = idSchema.parse(id)
 		const asked = acceptRevisionRequestSchema.parse(request)
 
-		return this.serial(async () => {
-			for (let attempt = 0; ; attempt++) {
-				try {
-					return await this.acceptOnce(revisionId, asked.picks, asked.author, attempt > 0)
-				} catch (error) {
-					if (!(error instanceof StaleHeadError)) throw error
-					if (attempt === STALE_HEAD_RETRIES) throw headKeptMoving(error)
-					await this.adoptOrphans(error.branch)
-				}
-			}
-		})
+		return this.serial(() =>
+			this.onFreshHead(MAIN, (retrying) =>
+				this.acceptOnce(revisionId, asked.picks, asked.author, retrying),
+			),
+		)
 	}
 
 	private async acceptOnce(
@@ -402,7 +396,8 @@ export class Revisions implements RevisionsRpc {
 		retrying: boolean,
 	): Promise<Revision> {
 		const revision = this.revision(id)
-		// The merge an earlier pass pushed, which `adoptOrphans` has since landed.
+		// Answers with the Revision when `adoptOrphans` has landed the merge an earlier
+		// pass pushed, so a retry writes no second merge.
 		if (retrying && revision.state === 'accepted') return revision
 
 		// Steps 1 and 2 read the same Draft, so the refusals of step 2 come first and a
@@ -516,13 +511,16 @@ export class Revisions implements RevisionsRpc {
 	private async readForAccept(revision: Revision, picks: Picks) {
 		const newest = this.newestDraftVersion()
 		const draft = this.draftSnapshot()
-		const base = await this.snapshotOf(revision.baseOid)
-		const head =
-			revision.headOid === null ? base : await this.snapshotOf(revision.headOid)
+		const read = await this.snapshotsOf([
+			revision.baseOid,
+			revision.headOid ?? revision.baseOid,
+			newest?.oid ?? revision.baseOid,
+		])
+		const base = read.get(revision.baseOid)!
+		const head = read.get(revision.headOid ?? revision.baseOid)!
 		const merge: MergeResult = mergeSnapshots({ base, draft, revision: head }, picks)
 		const comments = this.commentsOf(revision.id)
-		const draftUnsaved =
-			newest === null || !sameJson(draft, await this.snapshotOf(newest.oid))
+		const draftUnsaved = newest === null || !sameJson(draft, read.get(newest.oid))
 
 		return {
 			newest,
@@ -687,22 +685,26 @@ export class Revisions implements RevisionsRpc {
 
 		if (versions.length > 1)
 			await this.host.commit([versionBatch(...versions.slice(0, -1))])
+		const read = await this.snapshotsOf([newest.parentOids[0]!, newest.oid])
 		await this.landMerge(
 			merged,
 			newest,
-			await this.snapshotOf(newest.parentOids[0]!),
-			await this.snapshotOf(newest.oid),
+			read.get(newest.parentOids[0]!)!,
+			read.get(newest.oid)!,
 			newest.author,
 			newest.createdAt,
 		)
 	}
 
 	/** Runs `work` again after recording what moved `branch`, a bounded number of
-	 * times. */
-	private async onFreshHead<T>(branch: string, work: () => Promise<T>): Promise<T> {
+	 * times. `retrying` is true on every run after the first. */
+	private async onFreshHead<T>(
+		branch: string,
+		work: (retrying: boolean) => Promise<T>,
+	): Promise<T> {
 		for (let attempt = 0; ; attempt++) {
 			try {
-				return await work()
+				return await work(attempt > 0)
 			} catch (error) {
 				if (!(error instanceof StaleHeadError)) throw error
 				if (attempt === STALE_HEAD_RETRIES) throw headKeptMoving(error)
@@ -768,6 +770,14 @@ export class Revisions implements RevisionsRpc {
 			acceptedRevisionId: null,
 			createdAt: Date.now(),
 		}
+	}
+
+	/** Each distinct oid's snapshot, read at once. */
+	private async snapshotsOf(oids: readonly string[]): Promise<Map<string, Snapshot>> {
+		const distinct = [...new Set(oids)]
+		const snapshots = await Promise.all(distinct.map((oid) => this.snapshotOf(oid)))
+
+		return new Map(distinct.map((oid, index) => [oid, snapshots[index]!]))
 	}
 
 	private async snapshotOf(oid: string): Promise<Snapshot> {

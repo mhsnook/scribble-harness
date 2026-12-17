@@ -100,6 +100,8 @@ export function useTitleCopy(articleId: string, title: string | null): string | 
 /**
  * The Article's title as a screen under the Article shows it: the Plan's once
  * the socket answers, the index row's until then, and null while neither has.
+ * Null rather than `''`, because `''` is also the title the writer cleared,
+ * which the bar draws as "Untitled article".
  */
 export function useArticleTitle(articleId: string): string | null {
 	const { plan } = useArticle().plan

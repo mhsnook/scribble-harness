@@ -1,9 +1,9 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 
-import { type ArticleStatus, displayTitle } from '../../shared/article'
+import type { ArticleStatus } from '../../shared/article'
 import { ArticlePanels } from '../article/ArticlePanels'
 import { StatusPicker } from '../article/StatusPicker'
-import { useSeedTitle, useTitleCopy } from '../article/title'
+import { useArticleTitle, useSeedTitle, useTitleCopy } from '../article/title'
 import { usePanels } from '../article/usePanels'
 import { useArticleEntry, useEditArticle } from '../articles/useArticles'
 import { useNewTitle } from '../articles/useNewArticle'
@@ -42,10 +42,7 @@ function ArticleWindow() {
 
 	const setStatus = (status: ArticleStatus) => index.edit(articleId, { status })
 
-	// The index row stands in until the socket answers with the real one, and
-	// `null` until neither has. `''` cannot say that: it is also the title the
-	// writer cleared, which the bar draws as "Untitled article".
-	const title = plan?.title ?? entry?.title ?? null
+	const title = useArticleTitle(articleId)
 
 	return (
 		<Screen>
@@ -75,7 +72,7 @@ function ArticleWindow() {
 						)}
 					</>
 				}
-				title={title === null ? null : displayTitle(title)}
+				title={title}
 			/>
 			{failure === null ? null : (
 				<div className="shrink-0 px-3 pt-2">

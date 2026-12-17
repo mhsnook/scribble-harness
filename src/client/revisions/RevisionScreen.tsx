@@ -460,6 +460,11 @@ function revisionDraftStore(store: RevisionsStore, revisionId: string): DraftSto
 
 	const made: DraftStore = {
 		listBlocks: () => store.actions.listRevisionBlocks(revisionId),
+		// No Accept is ever written into a Revision's copy of the Draft.
+		openDraft: async () => ({
+			blocks: await store.actions.listRevisionBlocks(revisionId),
+			landedOids: [],
+		}),
 		saveBlocks: (change) => store.actions.saveRevisionBlocks(revisionId, change),
 	}
 	held.set(revisionId, made)

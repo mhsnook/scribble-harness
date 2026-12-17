@@ -9,7 +9,6 @@ import { type Article, useArticle } from '../lib/article'
 import { useMarginNotes } from '../notes/useMarginNotes'
 import { DraftPanel } from './DraftPanel'
 import { useDraft } from './useDraft'
-import type { DraftStatus } from './writer'
 
 /** Drives `DraftPanel` from the connection the `ArticleProvider` holds. */
 
@@ -43,15 +42,27 @@ function DraftReading({
 	onReadAgain,
 }: ArticleDraftPanelProps & { onReadAgain: () => void }) {
 	const article = useArticle()
-	const { blocks, failure, status, attachEditor, touch, halt } = useDraft(article.draft)
-	const merged = useAcceptedSinceRead(article, blocks !== null)
+	const { blocks, landedOids, failure, status, attachEditor, touch, finish } = useDraft(
+		article.draft,
+	)
+	const merged = useAcceptedSinceRead(article, landedOids)
 
-	// The Panel stops saving once Accepting has written the Draft, because its
-	// next save would write the paragraphs typed here over the merged ones —
-	// `docs/revisions.md`, "Accepting".
+	// Once Accepting has written the Draft, the Panel sends what is owed and then
+	// stops saving, because its copy is no longer the Draft as it stands. The
+	// late save is safe, because the merge lets the writer's text win where both
+	// changed a paragraph — `docs/revisions.md`, "Accepting".
+	const heard = merged !== null
+	const [finished, setFinished] = useState<Finished>('saving')
 	useEffect(() => {
-		if (merged !== null) halt()
-	}, [merged, halt])
+		if (!heard) return
+		let live = true
+		void finish().then((saved) => {
+			if (live) setFinished(saved ? 'saved' : 'unsaved')
+		})
+		return () => {
+			live = false
+		}
+	}, [heard, finish])
 
 	// Reuses the Draft's own Notice to show a margin ruling's failure, because it
 	// fails the same way one made in the Notes Panel does.
@@ -79,7 +90,7 @@ function DraftReading({
 		<DraftPanel
 			actions={
 				merged === null ? null : (
-					<MergedNotice merged={merged} onReadAgain={onReadAgain} status={status} />
+					<MergedNotice finished={finished} merged={merged} onReadAgain={onReadAgain} />
 				)
 			}
 			anchored={margin.blockIds}
@@ -92,7 +103,7 @@ function DraftReading({
 			notes={margin.notes}
 			onAttach={attachEditor}
 			onChange={touch}
-			readOnly={merged !== null}
+			readOnly={heard}
 			status={status}
 		/>
 	)
@@ -100,12 +111,19 @@ function DraftReading({
 
 type Merged = { title: string | null }
 
+/** Where the typing owed when an Accept landed got to. */
+type Finished = 'saving' | 'saved' | 'unsaved'
+
 /**
- * The newest Version that Accepting wrote after this Panel read the Draft, or
- * null. The Versions already there when the Blocks arrived are the baseline, so
- * only a merge that lands while the Panel is open counts.
+ * The newest Accept whose merge is not written into the Blocks this Panel read,
+ * or null. `landedOids` comes with the Blocks in one read, so an Accept that
+ * landed before the read counts as held whichever socket brings its `version`
+ * row first.
  */
-function useAcceptedSinceRead(article: Article, read: boolean): Merged | null {
+function useAcceptedSinceRead(
+	article: Article,
+	landedOids: readonly string[] | null,
+): Merged | null {
 	const { sync } = article
 	const rows = useLiveQuery(
 		(q) => q.from({ version: sync.version }).orderBy(({ version }) => version.seq),
@@ -117,15 +135,12 @@ function useAcceptedSinceRead(article: Article, read: boolean): Merged | null {
 		(q) => q.from({ revision: sync.revision }),
 		[sync.revision],
 	)
-	const [baseline, setBaseline] = useState<ReadonlySet<string> | null>(null)
 
-	const merges = rows.data.filter((row: VersionRow) => row.accepted_revision_id !== null)
-	if (baseline === null && read && rows.isReady) {
-		setBaseline(new Set(merges.map((row) => row.oid)))
-	}
-
-	const newer =
-		baseline === null ? undefined : merges.findLast((row) => !baseline.has(row.oid))
+	if (landedOids === null) return null
+	const newer = rows.data.findLast(
+		(row: VersionRow) =>
+			row.accepted_revision_id !== null && !landedOids.includes(row.oid),
+	)
 	if (newer === undefined) return null
 
 	const revision = revisions.data.find(
@@ -137,29 +152,30 @@ function useAcceptedSinceRead(article: Article, read: boolean): Merged | null {
 
 function MergedNotice({
 	merged,
-	status,
+	finished,
 	onReadAgain,
 }: {
 	merged: Merged
-	status: DraftStatus
+	finished: Finished
 	onReadAgain: () => void
 }) {
 	const what =
 		merged.title === null
 			? 'A Revision was Accepted'
 			: `Revision “${merged.title}” was Accepted`
-	// `clean` is the one state in which nothing typed here is still owed.
-	const unsaved = status.state !== 'clean'
+	const typing = {
+		saving: 'Saving what you typed here…',
+		saved: 'What you typed here is saved.',
+		unsaved:
+			'Your last change did not save, so it is not in the Draft: copy it before you read the Draft again.',
+	}[finished]
 
 	return (
 		<div className="flex flex-col items-start gap-2">
 			<Notice>
-				{`${what}, and the Draft changed. This copy no longer saves, so read the Draft again to keep writing.`}
-				{unsaved
-					? ' What you typed since the last save is not in the Draft and will be gone: copy it first if you want it.'
-					: null}
+				{`${what}, and the Draft changed. ${typing} This copy no longer saves, so read the Draft again to keep writing.`}
 			</Notice>
-			<Button onClick={onReadAgain} size="sm">
+			<Button disabled={finished === 'saving'} onClick={onReadAgain} size="sm">
 				read the Draft again
 			</Button>
 		</div>

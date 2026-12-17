@@ -236,12 +236,15 @@ the server's sentence in place.
 Submit waits for the writing view's last change to save, and says so, because the
 Revision's newest Version must hold what was typed.
 
-A Draft Panel open while a Revision is Accepted hears the merge's `version` row. It then
-stops saving and stops taking typing, and a Notice offers to read the Draft again. The
-Panel stops because its next save would write the paragraphs typed there over the merged
-ones. Typing that had not saved when the merge landed is not in the Draft, and reading
-again drops it. The Notice says so when there is any, and the text stays selectable so
-the writer can copy it first.
+A Draft Panel reads its Blocks with `openDraft`, so it knows which Accepts they include.
+When the `version` collection holds a merge Version whose oid is not among them, the Panel
+stops taking typing, sends what it owes, waits for that save, and then stops saving. The
+late save is safe, because it writes only the paragraphs typed there, and step 4 lets the
+writer's text win where both sides changed one. Once it has stopped, a Notice says the
+Revision was Accepted, that what was typed is saved, and offers to read the Draft again to
+keep writing. If that last save fails, the Notice says the words are not in the Draft and
+to copy them first, and the text stays selectable. A merge already among the oids the
+Panel read leaves it writing, whichever socket brought the row first.
 
 ## Not built
 

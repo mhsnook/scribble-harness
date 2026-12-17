@@ -30,7 +30,7 @@ import {
 import { emptyPlan, type Plan, type Refusal } from '../../src/shared/plan'
 import type { ReviewRequest, Round } from '../../src/shared/review'
 import type { CommentRow, RevisionRow, VersionRow } from '../../src/shared/revision-sync'
-import type { RevisionsRpc } from '../../src/shared/revisions-rpc'
+import type { OpenedDraft, RevisionsRpc } from '../../src/shared/revisions-rpc'
 import {
 	fromNote,
 	fromOffer,
@@ -106,18 +106,30 @@ export function memoryDraftStore(
 		seed?: readonly BlockRow[]
 		stall?: boolean
 		reject?: string
+		/** The Accepts already written into the seed. */
+		landedOids?: readonly string[]
 	} = {},
-): DraftStore & { saves: DraftChange[] } {
+): DraftStore & { saves: DraftChange[]; land: (oid: string) => void } {
 	const rows = new Map((options.seed ?? []).map((row) => [row.id, { ...row }]))
 	const saves: DraftChange[] = []
+	const landed = [...(options.landedOids ?? [])]
+	const listed = () => [...rows.values()].sort((a, b) => a.ord - b.ord)
 
 	return {
 		saves,
 
+		/** Records an Accept as written into these Blocks, as Accepting does. */
+		land: (oid) => landed.push(oid),
+
 		listBlocks: () =>
 			options.stall === true
 				? new Promise<BlockRow[]>(() => {})
-				: Promise.resolve([...rows.values()].sort((a, b) => a.ord - b.ord)),
+				: Promise.resolve(listed()),
+
+		openDraft: () =>
+			options.stall === true
+				? new Promise<OpenedDraft>(() => {})
+				: Promise.resolve({ blocks: listed(), landedOids: [...landed] }),
 
 		saveBlocks: (change: DraftChange) => {
 			saves.push(change)

@@ -49,10 +49,15 @@ export type DraftWriter = {
 	/** Flush and stop. Re-usable, because hiding the Draft Panel runs this and
 	 * showing it again has to carry on from the same baseline. */
 	dispose: () => void
-	/** Stop for good and send nothing more, not even what is owed, because the
-	 * Draft changed on the server and these Blocks would write over it. A save
-	 * already in flight still settles. */
-	halt: () => void
+	/**
+	 * Send what is owed, wait for it to settle, and stop for good. Answers true
+	 * when every change reached the server and false when the last save failed,
+	 * so the caller can say whether typing was lost. Used once a Revision is
+	 * Accepted, because the Panel's copy is no longer the Draft as it stands, and
+	 * a late save of the writer's own paragraphs is safe since the merge lets the
+	 * writer's text win where both changed one — `docs/revisions.md`.
+	 */
+	finish: () => Promise<boolean>
 }
 
 export function createDraftWriter(options: DraftWriterOptions): DraftWriter {
@@ -68,6 +73,8 @@ export function createDraftWriter(options: DraftWriterOptions): DraftWriter {
 	let pauseTimer: ReturnType<typeof setTimeout> | null = null
 	let ceilingTimer: ReturnType<typeof setTimeout> | null = null
 	let inFlight: DraftChange | null = null
+	/** Settles once the save in flight has been answered either way. */
+	let sending: Promise<void> | null = null
 	let changedWhileSending = false
 	let status: DraftStatus = { state: 'clean', savedAt: null }
 	let halted = false
@@ -93,7 +100,14 @@ export function createDraftWriter(options: DraftWriterOptions): DraftWriter {
 		for (const id of sent.removed) acknowledged.delete(id)
 
 		inFlight = null
-		reportStatus({ state: 'clean', savedAt: receipt.savedAt })
+		sending = null
+		// Typing made while this was in flight is still owed, whether its save is
+		// held or only scheduled, so the status says pending until it is sent.
+		const owed = changedWhileSending || pauseTimer !== null
+		reportStatus({
+			state: owed ? 'pending' : 'clean',
+			savedAt: receipt.savedAt,
+		})
 
 		if (changedWhileSending) {
 			changedWhileSending = false
@@ -108,6 +122,7 @@ export function createDraftWriter(options: DraftWriterOptions): DraftWriter {
 		// save. Nothing retries on a timer — the typing is the retry, and a loop
 		// against a server that is refusing is a loop.
 		inFlight = null
+		sending = null
 		reportStatus({ state: 'failed', savedAt, failure: options.describeFailure(error) })
 	}
 
@@ -138,7 +153,7 @@ export function createDraftWriter(options: DraftWriterOptions): DraftWriter {
 
 		inFlight = change
 		reportStatus({ state: 'saving', savedAt })
-		options.save(change).then(
+		sending = options.save(change).then(
 			(receipt) => saveSettled(receipt, change),
 			(error: unknown) => saveFailed(error, savedAt),
 		)
@@ -177,9 +192,21 @@ export function createDraftWriter(options: DraftWriterOptions): DraftWriter {
 			sendChange()
 			clearTimers()
 		},
-		halt() {
+		async finish() {
+			clearTimers()
+			for (;;) {
+				if (sending !== null) {
+					await sending
+					if (status.state === 'failed') break
+					continue
+				}
+				sendChange()
+				if (sending === null) break
+			}
 			halted = true
 			clearTimers()
+
+			return status.state === 'clean'
 		},
 	}
 }

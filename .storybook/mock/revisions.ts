@@ -197,6 +197,9 @@ export function memoryRevisions(
 				? new Promise(() => {})
 				: answer('readDraft', () => draftSnapshot()),
 
+		openDraft: () =>
+			answer('openDraft', () => ({ blocks: [...state.draft], landedOids: [] })),
+
 		startRevision: ({ title, description, author }) =>
 			answer('startRevision', () => {
 				const base = draftUnsaved()
@@ -489,6 +492,7 @@ export function memoryRevisions(
 
 	const draft: DraftStore = {
 		listBlocks: () => Promise.resolve([...state.draft]),
+		openDraft: () => Promise.resolve({ blocks: [...state.draft], landedOids: [] }),
 		saveBlocks: (change) => {
 			const rows = new Map(state.draft.map((row): [string, BlockRow] => [row.id, row]))
 			for (const id of change.removed) rows.delete(id)

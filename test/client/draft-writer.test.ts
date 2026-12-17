@@ -210,6 +210,76 @@ describe('status', () => {
 
 		expect(draft.writer.status.state).toBe('pending')
 	})
+
+	it('stays pending when a save lands with typing still owed', async () => {
+		const draft = harness([block('a', 1)])
+
+		draft.type([block('a', 1, 'first')])
+		await vi.advanceTimersByTimeAsync(DRAFT_WRITE_DELAY_MS)
+		draft.type([block('a', 1, 'second')])
+		await draft.ok()
+		expect(draft.writer.status).toMatchObject({ state: 'pending', savedAt: 1_001 })
+
+		// Held as well as scheduled: the pause passed while the save was out.
+		draft.type([block('a', 1, 'third')])
+		await vi.advanceTimersByTimeAsync(DRAFT_WRITE_DELAY_MS)
+		draft.type([block('a', 1, 'fourth')])
+		await vi.advanceTimersByTimeAsync(DRAFT_WRITE_DELAY_MS)
+		await draft.ok()
+		expect(draft.writer.status).toMatchObject({ state: 'pending', savedAt: 1_002 })
+	})
+})
+
+describe('finish', () => {
+	it('sends what is owed, waits for it, and then sends nothing more', async () => {
+		const draft = harness([block('a', 1)])
+		draft.type([block('a', 1, 'owed')])
+
+		const finished = draft.writer.finish()
+		await vi.advanceTimersByTimeAsync(0)
+		expect(draft.sent).toHaveLength(1)
+		await draft.ok()
+
+		await expect(finished).resolves.toBe(true)
+		draft.type([block('a', 1, 'after')])
+		await vi.advanceTimersByTimeAsync(DRAFT_MAX_WAIT_MS * 2)
+		expect(draft.sent).toHaveLength(1)
+	})
+
+	it('waits out a save in flight, then sends the typing made during it', async () => {
+		const draft = harness([block('a', 1)])
+		draft.type([block('a', 1, 'first')])
+		await vi.advanceTimersByTimeAsync(DRAFT_WRITE_DELAY_MS)
+		draft.type([block('a', 1, 'second')])
+
+		const finished = draft.writer.finish()
+		await draft.ok()
+		expect(draft.sent).toHaveLength(2)
+		expect(draft.sent[1].blocks[0].json).toEqual(block('a', 1, 'second').json)
+		await draft.ok()
+
+		await expect(finished).resolves.toBe(true)
+		expect(draft.writer.status.state).toBe('clean')
+	})
+
+	it('answers false when the last save fails, and does not retry', async () => {
+		const draft = harness([block('a', 1)])
+		draft.type([block('a', 1, 'owed')])
+
+		const finished = draft.writer.finish()
+		await vi.advanceTimersByTimeAsync(0)
+		await draft.fail()
+
+		await expect(finished).resolves.toBe(false)
+		expect(draft.sent).toHaveLength(1)
+	})
+
+	it('answers true at once when nothing is owed', async () => {
+		const draft = harness([block('a', 1)])
+
+		await expect(draft.writer.finish()).resolves.toBe(true)
+		expect(draft.sent).toHaveLength(0)
+	})
 })
 
 describe('dispose', () => {

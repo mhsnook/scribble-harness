@@ -4,7 +4,7 @@ import type { BlockRow, DraftChange, DraftSaved } from '../../shared/draft'
 import type { Note, NoteRuling } from '../../shared/note'
 import type { Offer, Ruling } from '../../shared/offer'
 import type { ReviewRequest, Round } from '../../shared/review'
-import type { RevisionsRpc } from '../../shared/revisions-rpc'
+import type { OpenedDraft, RevisionsRpc } from '../../shared/revisions-rpc'
 import type { PlanConnection } from '../plan/usePlan'
 import type { ArticleSync } from './sync'
 
@@ -23,6 +23,9 @@ export type OfferStore = {
 
 export type DraftStore = {
 	listBlocks(): Promise<BlockRow[]>
+	/** The Blocks with the Accepts already written into them, read in one step,
+	 * for the Draft Panel to tell an Accept it holds from one it missed. */
+	openDraft(): Promise<OpenedDraft>
 	saveBlocks(change: DraftChange): Promise<DraftSaved>
 }
 

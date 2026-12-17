@@ -2,6 +2,7 @@ import type { Editor } from '@tiptap/react'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 
 import type { BlockRow } from '../../shared/draft'
+import type { OpenedDraft } from '../../shared/revisions-rpc'
 import type { DraftStore } from '../lib/article'
 import { failureText } from '../lib/failure'
 import { toRows } from './blocks'
@@ -10,6 +11,8 @@ import { createDraftWriter, type DraftStatus } from './writer'
 export type DraftConnection = {
 	/** The Blocks the Article Agent holds, and null until they arrive. */
 	blocks: BlockRow[] | null
+	/** The merge Version of every Accept written into `blocks`, read with them. */
+	landedOids: readonly string[] | null
 	/** Why the Draft could not be read. Nothing is rendered to write in when this
 	 * is set, because an empty surface would say the Draft is empty when it is
 	 * not. */
@@ -19,8 +22,8 @@ export type DraftConnection = {
 	attachEditor: (editor: Editor) => void
 	/** The editor changed. */
 	touch: () => void
-	/** Stops saving, and drops what is owed — `DraftWriter.halt`. */
-	halt: () => void
+	/** Sends what is owed, then stops saving — `DraftWriter.finish`. */
+	finish: () => Promise<boolean>
 }
 
 /**
@@ -28,11 +31,12 @@ export type DraftConnection = {
  *
  * Nothing reloads it: `docs/draft.md` leaves this client as the Blocks' only writer, so a
  * second read could only replace what is on screen with an older copy of it. Accepting a
- * Revision is the one other writer, and `ArticleDraftPanel` answers it by halting this
+ * Revision is the one other writer, and `ArticleDraftPanel` answers it by finishing this
  * and mounting a fresh read.
  */
 export function useDraft(store: DraftStore): DraftConnection {
-	const [blocks, setBlocks] = useState<BlockRow[] | null>(null)
+	const [opened, setOpened] = useState<OpenedDraft | null>(null)
+	const blocks = opened?.blocks ?? null
 	const [failure, setFailure] = useState<string | null>(null)
 	const [status, setStatus] = useState<DraftStatus>({ state: 'clean', savedAt: null })
 
@@ -57,9 +61,9 @@ export function useDraft(store: DraftStore): DraftConnection {
 	useEffect(() => {
 		let live = true
 
-		store.listBlocks().then(
-			(rows) => {
-				if (live) setBlocks(rows)
+		store.openDraft().then(
+			(read) => {
+				if (live) setOpened(read)
 			},
 			(error: unknown) => {
 				if (live) setFailure(failureText('The Draft did not open.', error))
@@ -103,5 +107,13 @@ export function useDraft(store: DraftStore): DraftConnection {
 		[blocks, writer],
 	)
 
-	return { blocks, failure, status, attachEditor, touch: writer.touch, halt: writer.halt }
+	return {
+		blocks,
+		landedOids: opened?.landedOids ?? null,
+		failure,
+		status,
+		attachEditor,
+		touch: writer.touch,
+		finish: writer.finish,
+	}
 }

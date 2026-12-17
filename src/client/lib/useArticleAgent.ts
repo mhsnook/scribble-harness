@@ -14,7 +14,7 @@ import type { Offer, Ruling } from '../../shared/offer'
 import type { Plan } from '../../shared/plan'
 import type { ReviewRequest, Round } from '../../shared/review'
 import type { Comment, Revision, Version } from '../../shared/revision'
-import type { AcceptPreview, RevisionsRpc } from '../../shared/revisions-rpc'
+import type { AcceptPreview, OpenedDraft, RevisionsRpc } from '../../shared/revisions-rpc'
 import type { Snapshot } from '../../shared/version'
 import { usePlanChannel } from '../plan/usePlan'
 import type { Article, DraftStore, NoteStore, OfferStore } from './article'
@@ -102,6 +102,7 @@ export function useArticleAgent(articleId: string): ArticleConnection {
 
 	const [draft] = useState<DraftStore>(() => ({
 		listBlocks: () => call<BlockRow[]>('listBlocks'),
+		openDraft: () => call<OpenedDraft>('openDraft'),
 		// Uses a shorter timeout than the SDK's 30-second default, because a save
 		// that has not landed leaves "Saving…" on screen, and half a minute of
 		// that says something is fine when it is not.
@@ -122,6 +123,7 @@ export function useArticleAgent(articleId: string): ArticleConnection {
 		saveVersion: (request) => call<Version>('saveVersion', [request]),
 		readVersion: (oid) => call<Snapshot>('readVersion', [oid]),
 		readDraft: () => call<Snapshot>('readDraft'),
+		openDraft: () => call<OpenedDraft>('openDraft'),
 		startRevision: (request) => call<Revision>('startRevision', [request]),
 		editRevision: (id, request) => call<Revision>('editRevision', [id, request]),
 		listRevisionBlocks: (revisionId) =>

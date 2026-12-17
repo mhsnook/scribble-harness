@@ -262,13 +262,36 @@ describe('a changed Block that has lines', () => {
 		expect(sideText(runs, 'after')).toBe(lineText(after))
 	})
 
-	it('calls splitting a line in two a change of words, not of formatting', () => {
-		const entry = redline(
-			{ order: ['b1'], blocks: { b1: broken('one two') }, references: {} },
-			{ order: ['b1'], blocks: { b1: broken('one', 'two') }, references: {} },
+	// A Redline draws each line apart, so a break added or taken out has no word
+	// to carry a mark, and only the formatting label says the Block changed.
+	function entryOf(before: BlockJson, after: BlockJson) {
+		return redline(
+			{ order: ['b1'], blocks: { b1: before }, references: {} },
+			{ order: ['b1'], blocks: { b1: after }, references: {} },
 		).entries[0]
+	}
 
-		expect(entry).toMatchObject({ kind: 'changed', formattingOnly: false })
+	it('calls a hard break added or taken out a change of formatting', () => {
+		expect(entryOf(broken('one two'), broken('one', 'two'))).toMatchObject({
+			kind: 'changed',
+			formattingOnly: true,
+		})
+		expect(entryOf(broken('one', 'two'), broken('one two'))).toMatchObject({
+			kind: 'changed',
+			formattingOnly: true,
+		})
+	})
+
+	it('still calls a word split by a space, or a break beside new words, a change of words', () => {
+		expect(entryOf(broken('onetwo'), broken('one two'))).toMatchObject({
+			formattingOnly: false,
+		})
+		expect(entryOf(broken('onetwo'), broken('one', 'two'))).toMatchObject({
+			formattingOnly: false,
+		})
+		expect(entryOf(broken('one two'), broken('one', 'three'))).toMatchObject({
+			formattingOnly: false,
+		})
 	})
 
 	it('leaves blockText joining the lines with nothing between them', () => {

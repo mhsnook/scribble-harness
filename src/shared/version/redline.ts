@@ -84,16 +84,32 @@ function blockEntry(
 	// Compared line by line, so that a list's items stay apart as words.
 	const beforeText = lineText(before)
 	const afterText = lineText(after)
+	const runs = wordRuns(beforeText, afterText)
 
 	return {
 		kind: 'changed',
 		blockId,
 		before,
 		after,
-		runs: wordRuns(beforeText, afterText),
-		formattingOnly: beforeText === afterText,
+		runs,
+		formattingOnly: beforeText === afterText || onlyBreaksMoved(runs),
 		moved: isMoved,
 	}
+}
+
+/**
+ * Whether the runs change nothing but spacing, with a line break among it. A
+ * hard break added or taken out is counted as formatting, because a Redline
+ * draws each line apart and so has no word to mark it on. A space alone is not,
+ * so splitting one word into two still reads as a change.
+ */
+function onlyBreaksMoved(runs: readonly WordRun[]): boolean {
+	const changed = runs.filter((run) => run.kind !== 'same')
+
+	return (
+		changed.every((run) => run.text.trim() === '') &&
+		changed.some((run) => run.text.includes('\n'))
+	)
 }
 
 /**

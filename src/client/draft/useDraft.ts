@@ -19,13 +19,17 @@ export type DraftConnection = {
 	attachEditor: (editor: Editor) => void
 	/** The editor changed. */
 	touch: () => void
+	/** Stops saving, and drops what is owed — `DraftWriter.halt`. */
+	halt: () => void
 }
 
 /**
  * Reads the Draft once and writes it back as the writer types — §3, rule 2.
  *
  * Nothing reloads it: `docs/draft.md` leaves this client as the Blocks' only writer, so a
- * second read could only replace what is on screen with an older copy of it.
+ * second read could only replace what is on screen with an older copy of it. Accepting a
+ * Revision is the one other writer, and `ArticleDraftPanel` answers it by halting this
+ * and mounting a fresh read.
  */
 export function useDraft(store: DraftStore): DraftConnection {
 	const [blocks, setBlocks] = useState<BlockRow[] | null>(null)
@@ -99,5 +103,5 @@ export function useDraft(store: DraftStore): DraftConnection {
 		[blocks, writer],
 	)
 
-	return { blocks, failure, status, attachEditor, touch: writer.touch }
+	return { blocks, failure, status, attachEditor, touch: writer.touch, halt: writer.halt }
 }

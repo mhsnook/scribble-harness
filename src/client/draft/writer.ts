@@ -49,6 +49,10 @@ export type DraftWriter = {
 	/** Flush and stop. Re-usable, because hiding the Draft Panel runs this and
 	 * showing it again has to carry on from the same baseline. */
 	dispose: () => void
+	/** Stop for good and send nothing more, not even what is owed, because the
+	 * Draft changed on the server and these Blocks would write over it. A save
+	 * already in flight still settles. */
+	halt: () => void
 }
 
 export function createDraftWriter(options: DraftWriterOptions): DraftWriter {
@@ -66,6 +70,7 @@ export function createDraftWriter(options: DraftWriterOptions): DraftWriter {
 	let inFlight: DraftChange | null = null
 	let changedWhileSending = false
 	let status: DraftStatus = { state: 'clean', savedAt: null }
+	let halted = false
 
 	const reportStatus = (next: DraftStatus) => {
 		status = next
@@ -108,6 +113,7 @@ export function createDraftWriter(options: DraftWriterOptions): DraftWriter {
 
 	const sendChange = () => {
 		clearTimers()
+		if (halted) return
 
 		if (inFlight !== null) {
 			changedWhileSending = true
@@ -159,6 +165,7 @@ export function createDraftWriter(options: DraftWriterOptions): DraftWriter {
 		},
 
 		touch() {
+			if (halted) return
 			if (status.state === 'clean') {
 				reportStatus({ state: 'pending', savedAt: status.savedAt })
 			}
@@ -168,6 +175,10 @@ export function createDraftWriter(options: DraftWriterOptions): DraftWriter {
 		flush: sendChange,
 		dispose() {
 			sendChange()
+			clearTimers()
+		},
+		halt() {
+			halted = true
 			clearTimers()
 		},
 	}

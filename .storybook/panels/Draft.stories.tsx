@@ -290,3 +290,98 @@ export const MarginNotes: Story = {
 		await expect(JSON.stringify(SEEDED).includes('is-anchored')).toBe(false)
 	},
 }
+
+/** Built fresh before each story runs, so each run starts from the Draft as it
+ * was before the Accept. */
+let accepting = { store: memoryDraftStore({ seed: SEEDED }), seam: memoryArticle() }
+
+const freshAccepting = () => {
+	accepting = { store: memoryDraftStore({ seed: SEEDED }), seam: memoryArticle() }
+}
+
+/** What the Article Agent does in Accepting: write the merged Blocks, then
+ * record the merge's Version beside its Revision. */
+async function acceptEndTheScheme() {
+	await accepting.store.saveBlocks({
+		blocks: [para('b1', 1, 'The council voted on Tuesday to end the scheme.')],
+		removed: [],
+	})
+	const now = Date.now()
+	accepting.seam.sync.revision.insert({
+		seq: 1,
+		id: 'rev-end',
+		title: 'End the scheme',
+		description: null,
+		author: 'Priya',
+		state: 'accepted',
+		base_oid: 'e'.repeat(40),
+		head_oid: 'd'.repeat(40),
+		merged_oid: 'f'.repeat(40),
+		created_at: now,
+		updated_at: now,
+		submitted_at: now,
+		decided_at: now,
+		decided_by: 'Priya',
+	})
+	accepting.seam.sync.version.insert({
+		seq: 1,
+		oid: 'f'.repeat(40),
+		revision_id: null,
+		message: 'Accept “End the scheme”',
+		author: 'Priya',
+		parent_oids: '[]',
+		accepted_revision_id: 'rev-end',
+		created_at: now,
+	})
+}
+
+export const HearsAnAccept: Story = {
+	name: 'A Revision Accepted while the Draft is open',
+	beforeEach: freshAccepting,
+	render: () => <DraftScreen seam={accepting.seam} store={accepting.store} />,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement)
+		await waitFor(() => expect(surface(canvasElement)).toBeInTheDocument())
+
+		// Typing the server has not heard yet, when the Accept lands.
+		await userEvent.click(canvas.getByText(/extend the scheme/))
+		await userEvent.keyboard(' Unsaved words.')
+		await acceptEndTheScheme()
+
+		// The Panel stops saving and stops taking typing, and says what is at stake.
+		const notice = await waitFor(() => canvas.getByText(/the Draft changed/))
+		await expect(notice).toHaveTextContent(/Revision “End the scheme” was Accepted/)
+		await expect(notice).toHaveTextContent(/What you typed since the last save/)
+		await expect(surface(canvasElement)).toHaveAttribute('contenteditable', 'false')
+
+		// Nothing from this copy reaches the server once the Accept has landed.
+		const saves = accepting.store.saves.length
+		await new Promise((settle) => setTimeout(settle, 1_200))
+		await expect(accepting.store.saves.length).toBe(saves)
+
+		await userEvent.click(canvas.getByRole('button', { name: 'read the Draft again' }))
+		await waitFor(() => expect(canvas.getByText(/to end the scheme/)).toBeVisible())
+		await expect(canvas.queryByText(/the Draft changed/)).toBeNull()
+		await expect(surface(canvasElement)).toHaveAttribute('contenteditable', 'true')
+	},
+}
+
+export const HearsAnAcceptWhenSaved: Story = {
+	name: 'A Revision Accepted while the Draft is open and saved',
+	beforeEach: freshAccepting,
+	render: () => <DraftScreen seam={accepting.seam} store={accepting.store} />,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement)
+		await waitFor(() => expect(surface(canvasElement)).toBeInTheDocument())
+		await acceptEndTheScheme()
+
+		// Nothing typed here is owed, so the Notice warns of no loss, and making
+		// the editor read-only is not taken for typing.
+		const notice = await waitFor(() => canvas.getByText(/the Draft changed/))
+		await expect(notice).not.toHaveTextContent(/What you typed since the last save/)
+		await new Promise((settle) => setTimeout(settle, 300))
+		await expect(canvas.getByText(/the Draft changed/)).not.toHaveTextContent(
+			/What you typed/,
+		)
+	},
+}

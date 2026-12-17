@@ -29,6 +29,9 @@ export interface DraftPanelProps {
 	/** Every Block those Notes name, for the rule under the prose. */
 	anchored?: readonly string[]
 	noteActions?: NoteActions
+	/** Shows the prose and takes no typing, as when the Draft changed under the
+	 * Panel. The text stays selectable, so it can be copied. */
+	readOnly?: boolean
 	/** A ruling made in the margin that the Article Agent refused. The save's own
 	 * failure is on `status`. */
 	failure?: string | null
@@ -56,6 +59,7 @@ export function DraftPanel({
 	anchored = noNotes,
 	noteActions,
 	failure = null,
+	readOnly = false,
 	onAttach,
 	onChange,
 	divider,
@@ -76,6 +80,12 @@ export function DraftPanel({
 	useEffect(() => {
 		if (editor !== null) onAttach(editor)
 	}, [editor, onAttach])
+
+	// Sets editability without an update event, because `onChange` would read
+	// the switch as typing and mark the Draft as owing a save.
+	useEffect(() => {
+		editor?.setEditable(!readOnly, false)
+	}, [editor, readOnly])
 
 	// The rule under the prose is drawn from editor state, so the Blocks reach it
 	// through a transaction rather than a prop — `anchored.ts`.

@@ -15,3 +15,6 @@ yarn.lock
 # verifies it is current without rewriting it.
 worker-configuration.d.ts
 *.tmp.mjs
+
+# Worktrees that Claude Code agents build in
+.claude/worktrees/

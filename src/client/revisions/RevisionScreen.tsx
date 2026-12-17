@@ -26,6 +26,7 @@ import { Rail } from '../components/Rail'
 import { Skeleton } from '../components/Skeleton'
 import { TitleBar } from '../components/TitleBar'
 import type { DraftStore } from '../lib/article'
+import { toggleOnRail } from '../lib/rail'
 import { useMounted } from '../lib/useMounted'
 import { AcceptBox, type RulingActions } from './AcceptBox'
 import { commentActions, commentPlace, commentWords, redlineNaming } from './comments'
@@ -51,7 +52,7 @@ import {
 } from './store'
 import { revisionTimeline, threadsOf } from './timeline'
 import { useAction } from './useAction'
-import { firstViews, nextViews, REVISION_VIEWS, type RevisionView } from './views'
+import { firstViews, REVISION_VIEWS, type RevisionView } from './views'
 import { WritingPanel } from './WritingPanel'
 
 /**
@@ -144,7 +145,8 @@ function Opened({
 		setOwnViews(next)
 		onViews?.(next)
 	}
-	const toggle = (view: RevisionView) => setViews(nextViews(views, view))
+	const toggle = (view: RevisionView) =>
+		setViews(toggleOnRail(REVISION_VIEWS, views, view))
 	// Opens what suits the state a ruling moved the Revision to: writing closes on
 	// submit, because the Panel would hold only the sentence saying why. Skipped
 	// once the screen has gone, because the person has moved on.

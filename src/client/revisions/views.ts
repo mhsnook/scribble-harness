@@ -15,18 +15,3 @@ export function firstViews(revision: Revision): RevisionView[] {
 		? ['writing', 'conversation']
 		: ['redline', 'conversation']
 }
-
-/** The open views after one is toggled, kept in rail order. The last one open
- * stays open, because a screen with no view is a screen with nothing on it. */
-export function nextViews(
-	open: readonly RevisionView[],
-	view: RevisionView,
-): RevisionView[] {
-	const next = open.includes(view)
-		? open.filter((held) => held !== view)
-		: [...open, view]
-
-	return next.length === 0
-		? [...open]
-		: REVISION_VIEWS.filter((one) => next.includes(one))
-}

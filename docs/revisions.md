@@ -142,6 +142,12 @@ Accepting again from step 1, at most three more times. If the call is lost after
 then runs steps 4 and 5 for that merge. So a retried Accept finds the Revision Accepted
 and writes no second merge.
 
+Step 4 records the merge's oid in the `landed_merge` table, in the transaction that writes
+the Blocks. Recovery skips step 4 for a merge already recorded there and runs step 5 alone,
+because the writer may have deleted a paragraph the merge added since, and landing it again
+would bring the paragraph back. `openDraft` answers the Blocks and those oids in one read,
+so a Draft Panel can tell whether the Blocks it opened include an Accept.
+
 The Article Agent writes the Draft in step 4, which the client alone does everywhere else
 ([`draft.md`](./draft.md)). The writer may type while the merge is pushed, because an
 autosave does not wait on git, and a recovered Accept may land an hour after its push. So

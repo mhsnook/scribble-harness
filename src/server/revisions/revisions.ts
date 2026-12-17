@@ -415,8 +415,9 @@ export class Revisions implements RevisionsRpc {
 	 * and writing it share one synchronous transaction, so an autosave cannot land
 	 * between them; one that landed earlier is kept by `landedDraft`.
 	 *
-	 * Runs again whole when `adoptOrphans` finds a merge that a lost call pushed, and
-	 * lands nothing new the second time, because the Draft then already holds it.
+	 * Runs again when `adoptOrphans` finds a merge that a lost call pushed. A merge
+	 * that `landed_merge` records is not landed twice, because the writer may have
+	 * deleted since a Block it added, and a second landing would bring it back.
 	 */
 	private async landMerge(
 		revision: Revision,
@@ -427,6 +428,9 @@ export class Revisions implements RevisionsRpc {
 		decidedAt: number,
 	): Promise<Revision> {
 		this.host.storage.transactionSync(() => {
+			const [already] = this.rows(`SELECT oid FROM landed_merge WHERE oid = ?`, merge.oid)
+			if (already !== undefined) return
+
 			const live = this.draftRows()
 			const landed = landedDraft(
 				base,
@@ -449,7 +453,7 @@ export class Revisions implements RevisionsRpc {
 				)
 			}
 			this.sql.exec(
-				`INSERT OR IGNORE INTO landed_merge (oid, landed_at) VALUES (?, ?)`,
+				`INSERT INTO landed_merge (oid, landed_at) VALUES (?, ?)`,
 				merge.oid,
 				Date.now(),
 			)

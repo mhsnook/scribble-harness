@@ -129,6 +129,38 @@ describe('landing a merge', { timeout: 60_000 }, () => {
 		])
 	})
 
+	it('does not land a merge twice when only its rows were lost', async () => {
+		const article = await openArticle()
+		const revision = await revisionOnFractionalDraft(article)
+
+		await inAgent(article.name, (agent) => {
+			const real = agent.db.commit.bind(agent.db)
+			let failed = false
+			agent.db.commit = async (batches, identity) => {
+				const accepting = batches.some(
+					(batch) =>
+						batch.channel === 'revision' &&
+						batch.ops.some((op) => (op.value as { state?: string }).state === 'accepted'),
+				)
+				if (accepting && !failed) {
+					failed = true
+					throw new Error('Lost before the rows.')
+				}
+				return real(batches, identity)
+			}
+		})
+		await expect(article.accept(revision.id)).rejects.toThrow('Lost before the rows.')
+		expect(await article.draftTexts()).toEqual(['One.', 'Two, tightened.', 'Three.'])
+
+		// The writer deletes the paragraph the Revision added before anyone retries.
+		await article.saveBlocks([], ['b3'])
+
+		const accepted = await article.accept(revision.id)
+
+		expect(accepted.state).toBe('accepted')
+		expect(await article.draftTexts()).toEqual(['One.', 'Two, tightened.'])
+	})
+
 	it('records a recovered Version after the Version it follows', async () => {
 		const article = await openArticle()
 		await article.saveBlocks([paragraph('b1', 1, 'One.')])

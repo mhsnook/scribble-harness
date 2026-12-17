@@ -19,6 +19,7 @@ import { Rail } from '../components/Rail'
 import { Skeleton } from '../components/Skeleton'
 import { TitleBar } from '../components/TitleBar'
 import type { DraftStore } from '../lib/article'
+import { useMounted } from '../lib/useMounted'
 import { AcceptBox, type RulingActions } from './AcceptBox'
 import { commentActions, commentPlace, redlineNaming } from './comments'
 import { CommentThread } from './CommentThread'
@@ -159,8 +160,11 @@ function Opened({
 		onViews?.(next)
 	}
 	// Opens what suits the state a ruling moved the Revision to: writing closes on
-	// submit, because the Panel would hold only the sentence saying why.
+	// submit, because the Panel would hold only the sentence saying why. Skipped
+	// once the screen has gone, because the person has moved on.
+	const mounted = useMounted()
 	const openFor = (state: Revision['state']) => {
+		if (!mounted()) return
 		const next = firstViews({ ...revision, state })
 		setOwnViews(next)
 		onViews?.(next)

@@ -33,7 +33,14 @@ function RevisionRoute() {
 					key={revisionId}
 					articleTitle={useArticleTitle(articleId)}
 					back={<BackLink {...revisionsLink(articleId)}>Versions and Revisions</BackLink>}
-					onViews={(next) => void navigate({ search: { views: next }, replace: true })}
+					onViews={(next) =>
+						void navigate({
+							to: '/a/$articleId/revisions/$revisionId',
+							params: { articleId, revisionId },
+							search: { views: next },
+							replace: true,
+						})
+					}
 					revisionId={revisionId}
 					views={views}
 				/>

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 
 import {
 	forgetAuthorName,
@@ -13,6 +13,7 @@ import {
 	RevisionConflictsScreen,
 	RevisionDeclinedScreen,
 	RevisionDraftingScreen,
+	RevisionLeftScreen,
 	RevisionRefusedScreen,
 	RevisionSharedScreen,
 	RevisionSubmittedScreen,
@@ -582,5 +583,29 @@ export const R_ComingBack: Story = {
 		await new Promise((settle) => setTimeout(settle, 300))
 		await expect(canvas.queryByText(/Opening the Draft/)).toBeNull()
 		await expect(canvas.getByPlaceholderText('Comment')).toHaveValue('Half a thought')
+	},
+}
+
+const viewsHeard = fn()
+
+export const S_LeftDuringSubmit: Story = {
+	name: '7(s) Leaving while a submit is on its way',
+	beforeEach: () => {
+		viewsHeard.mockClear()
+	},
+	render: () => <RevisionLeftScreen onViews={viewsHeard} />,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement)
+		const submit = await waitFor(
+			() => canvas.getByRole('button', { name: 'submit' }),
+			timeout,
+		)
+		await waitFor(() => expect(submit).toBeEnabled(), timeout)
+		await userEvent.click(submit)
+		await userEvent.click(canvas.getByRole('button', { name: 'leave' }))
+
+		// The submit lands after the screen has gone, and sends nobody anywhere.
+		await new Promise((settle) => setTimeout(settle, 1_200))
+		await expect(viewsHeard).not.toHaveBeenCalled()
 	},
 }

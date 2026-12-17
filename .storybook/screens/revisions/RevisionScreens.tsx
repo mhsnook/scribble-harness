@@ -1,3 +1,5 @@
+import { useState } from 'react'
+
 import { Frame } from '../../../src/client/components/Frame'
 import { BackLink } from '../../../src/client/components/TitleBar'
 import { revisionsLink } from '../../../src/client/revisions/links'
@@ -17,11 +19,13 @@ import type { MemoryRevisions, MemoryRevisionsOptions } from '../../mock/revisio
 function RevisionWindow({
 	revisionId,
 	views,
+	onViews,
 	options,
 	memory,
 }: {
 	revisionId: string
 	views?: RevisionView[]
+	onViews?: (views: RevisionView[]) => void
 	options?: MemoryRevisionsOptions
 	memory?: MemoryRevisions
 }) {
@@ -32,6 +36,7 @@ function RevisionWindow({
 					articleTitle={ARTICLE_TITLE}
 					back={<BackLink {...revisionsLink('cities')}>Versions and Revisions</BackLink>}
 					bodyClassName="h-[47rem]"
+					onViews={onViews}
 					revisionId={revisionId}
 					views={views}
 				/>
@@ -94,4 +99,31 @@ export function RevisionSharedScreen({
 	views?: RevisionView[]
 }) {
 	return <RevisionWindow memory={memory} revisionId={revisionId} views={views} />
+}
+
+/** 7(s) A Revision the person leaves while their submit is on its way: the
+ * story hears where the screen would have sent them. */
+export function RevisionLeftScreen({
+	onViews,
+}: {
+	onViews: (views: RevisionView[]) => void
+}) {
+	const [here, setHere] = useState(true)
+
+	return (
+		<>
+			<button onClick={() => setHere(false)} type="button">
+				leave
+			</button>
+			{here ? (
+				<RevisionWindow
+					onViews={onViews}
+					options={{ delay: 800 }}
+					revisionId="rev-starts"
+				/>
+			) : (
+				<p>Somewhere else.</p>
+			)}
+		</>
+	)
 }

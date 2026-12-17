@@ -36,6 +36,8 @@ function RevisionsRoute() {
 					back={<BackLink {...articleLink(articleId)}>Article</BackLink>}
 					onPicked={(next) =>
 						void navigate({
+							to: '/a/$articleId/revisions',
+							params: { articleId },
 							search: { picked: next.length === 0 ? undefined : next },
 							replace: true,
 						})

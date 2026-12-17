@@ -6,6 +6,7 @@ import { Button } from '../components/Button'
 import { TextField } from '../components/Field'
 import { Notice } from '../components/Notice'
 import { cx } from '../lib/cx'
+import { useMounted } from '../lib/useMounted'
 import { useAction } from './useAction'
 
 /**
@@ -25,6 +26,7 @@ export function StartRevision({ onStart, onStarted, className }: StartRevisionPr
 	const [title, setTitle] = useState('')
 	const [description, setDescription] = useState('')
 
+	const mounted = useMounted()
 	const start = useAction('The Revision did not start.', async (author) => {
 		const trimmed = description.trim()
 		const revision = await onStart({
@@ -35,7 +37,8 @@ export function StartRevision({ onStart, onStarted, className }: StartRevisionPr
 		setTitle('')
 		setDescription('')
 		setOpen(false)
-		onStarted?.(revision)
+		// Opening it is skipped once the person has left this screen.
+		if (mounted()) onStarted?.(revision)
 	})
 
 	if (!open) {

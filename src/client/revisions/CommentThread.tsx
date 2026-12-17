@@ -8,7 +8,7 @@ import { Notice } from '../components/Notice'
 import { ReferenceCard } from '../components/ReferenceCard'
 import { cx } from '../lib/cx'
 import { dateAndTime } from '../lib/when'
-import type { CommentActions } from './comments'
+import { type CommentActions, commentWords } from './comments'
 import { Composer } from './Composer'
 import type { Thread } from './timeline'
 import { useAction } from './useAction'
@@ -29,9 +29,6 @@ export interface CommentThreadProps {
 	/** Why nothing more can be written here — the Revision is Accepted. */
 	refused: string | null
 	actions: CommentActions
-	/** Draws a resolved thread as one line until it is opened. */
-	foldResolved?: boolean
-	className?: string
 }
 
 export function CommentThread({
@@ -40,28 +37,23 @@ export function CommentThread({
 	references,
 	refused,
 	actions,
-	foldResolved = false,
-	className,
 }: CommentThreadProps) {
 	const { comment, replies } = thread
 	const resolved = comment.state === 'resolved'
-	// Folded only while resolved, so a thread someone reopens unfolds when its
-	// row turns open.
+	// A resolved thread is drawn as one line until it is opened. Folded only
+	// while resolved, so a thread someone reopens unfolds when its row turns open.
 	const [unfolded, setUnfolded] = useState(false)
-	const folded = foldResolved && resolved && !unfolded
+	const folded = resolved && !unfolded
 
 	if (folded) {
 		return (
 			<button
 				aria-expanded={false}
-				className={cx(
-					'flex w-full items-baseline gap-2 rounded-md px-2 py-1 text-left hover:bg-hush',
-					className,
-				)}
+				className="flex w-full items-baseline gap-2 rounded-md px-2 py-1 text-left hover:bg-hush"
 				onClick={() => setUnfolded(true)}
 				type="button"
 			>
-				<span className="label-meta shrink-0">{`${kindWord(comment)} · resolved`}</span>
+				<span className="label-meta shrink-0">{`${commentWords[comment.type].kind} · resolved`}</span>
 				<span className="min-w-0 flex-1 truncate text-12 text-muted line-through">
 					{comment.body}
 				</span>
@@ -71,16 +63,15 @@ export function CommentThread({
 
 	return (
 		<article
-			aria-label={`${kindWord(comment)} from ${comment.author}`}
+			aria-label={`${commentWords[comment.type].kind} from ${comment.author}`}
 			className={cx(
 				'flex flex-col gap-2 rounded-lg border bg-surface p-2.5',
 				comment.type === 'source_request' && !resolved ? 'border-ink/40' : 'border-edge',
-				className,
 			)}
 		>
 			<Header
 				comment={comment}
-				onFold={foldResolved && resolved ? () => setUnfolded(false) : undefined}
+				onFold={resolved ? () => setUnfolded(false) : undefined}
 				place={place}
 			/>
 			<Said comment={comment} />
@@ -104,10 +95,6 @@ export function CommentThread({
 	)
 }
 
-function kindWord(comment: Comment): string {
-	return comment.type === 'source_request' ? 'Source request' : 'Comment'
-}
-
 function Header({
 	comment,
 	place,
@@ -118,7 +105,7 @@ function Header({
 	onFold: (() => void) | undefined
 }) {
 	const words = [
-		kindWord(comment),
+		commentWords[comment.type].kind,
 		place,
 		comment.state === 'resolved' ? 'resolved' : null,
 	]
@@ -213,9 +200,9 @@ function Controls({
 	const [answering, setAnswering] = useState(false)
 
 	const asking = comment.type === 'source_request'
-	const resolve = useAction(
-		asking ? 'The Source request was not withdrawn.' : 'The Comment was not resolved.',
-		(author) => actions.resolve(comment, author),
+	const words = commentWords[comment.type]
+	const resolve = useAction(words.closeFailure, (author) =>
+		actions.resolve(comment, author),
 	)
 	const reopen = useAction(
 		'The Comment was not reopened.',
@@ -283,13 +270,7 @@ function Controls({
 						size="sm"
 						variant="quiet"
 					>
-						{asking
-							? resolve.pending
-								? 'withdrawing…'
-								: 'withdraw'
-							: resolve.pending
-								? 'resolving…'
-								: 'resolve'}
+						{resolve.pending ? words.closing : words.close}
 					</Button>
 				) : null}
 			</div>

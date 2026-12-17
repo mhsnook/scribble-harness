@@ -4,10 +4,10 @@ import { useEffect, useState } from 'react'
 import type { RevisionRow, VersionRow } from '../../shared/revision-sync'
 import { Button } from '../components/Button'
 import { Notice } from '../components/Notice'
-import { Panel, PanelHeader, type PanelProps } from '../components/Panel'
+import type { PanelProps } from '../components/Panel'
 import { type Article, useArticle } from '../lib/article'
 import { useMarginNotes } from '../notes/useMarginNotes'
-import { DraftPanel } from './DraftPanel'
+import { DraftPanel, UnreadDraftPanel } from './DraftPanel'
 import { useDraft } from './useDraft'
 
 /** Drives `DraftPanel` from the connection the `ArticleProvider` holds. */
@@ -75,14 +75,14 @@ function DraftReading({
 	// what had just been read.
 	if (blocks === null) {
 		return (
-			<Panel className={className} divider={divider} grow={grow}>
-				<PanelHeader title="Draft" />
-				{failure === null ? (
-					<p className="text-12 text-faint">Opening the Draft…</p>
-				) : (
-					<Notice>{failure}</Notice>
-				)}
-			</Panel>
+			<UnreadDraftPanel
+				className={className}
+				divider={divider}
+				failure={failure}
+				grow={grow}
+				opening="Opening the Draft…"
+				title="Draft"
+			/>
 		)
 	}
 

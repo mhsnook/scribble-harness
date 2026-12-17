@@ -62,7 +62,6 @@ export function Conversation({
 						{item.kind === 'thread' ? (
 							<CommentThread
 								actions={commentActions}
-								foldResolved
 								place={place(item.thread.comment)}
 								references={references}
 								refused={refused}

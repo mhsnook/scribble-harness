@@ -22,7 +22,6 @@ export interface RevisionListProps {
 	/** Null while the list is unread. */
 	revisions: Revision[] | null
 	numbers: ReadonlyMap<string, number>
-	className?: string
 }
 
 /** Newest change first within a group. */
@@ -30,17 +29,12 @@ function newest(revisions: readonly Revision[]): Revision[] {
 	return revisions.toSorted((a, b) => b.updatedAt - a.updatedAt)
 }
 
-export function RevisionList({
-	articleId,
-	revisions,
-	numbers,
-	className,
-}: RevisionListProps) {
+export function RevisionList({ articleId, revisions, numbers }: RevisionListProps) {
 	const [showDecided, setShowDecided] = useState(false)
 
 	if (revisions === null) {
 		return (
-			<div className={cx('flex flex-col gap-2', className)}>
+			<div className="flex flex-col gap-2">
 				<Skeleton className="w-full" label="Opening the Revisions" />
 				<Skeleton className="w-1/2" label="Opening the Revisions" />
 			</div>
@@ -49,7 +43,7 @@ export function RevisionList({
 
 	if (revisions.length === 0) {
 		return (
-			<EmptySlot className={className}>
+			<EmptySlot>
 				No Revisions yet. Start one to write changes apart from the Draft.
 			</EmptySlot>
 		)
@@ -65,21 +59,12 @@ export function RevisionList({
 		held.length === 0 ? null : (
 			<section aria-label={label} className="flex flex-col gap-1">
 				<MetaLabel count={held.length}>{label}</MetaLabel>
-				<ul className="flex flex-col">
-					{held.map((revision) => (
-						<RevisionRow
-							key={revision.id}
-							articleId={articleId}
-							numbers={numbers}
-							revision={revision}
-						/>
-					))}
-				</ul>
+				<Rows articleId={articleId} numbers={numbers} revisions={held} />
 			</section>
 		)
 
 	return (
-		<div className={cx('flex flex-col gap-3', className)}>
+		<div className="flex flex-col gap-3">
 			{group('Waiting on the Team', waiting)}
 			{group('Being written', writing)}
 
@@ -99,20 +84,34 @@ export function RevisionList({
 						{`Accepted and Declined · ${decided.length}`}
 					</button>
 					{showDecided ? (
-						<ul className="flex flex-col">
-							{decided.map((revision) => (
-								<RevisionRow
-									key={revision.id}
-									articleId={articleId}
-									numbers={numbers}
-									revision={revision}
-								/>
-							))}
-						</ul>
+						<Rows articleId={articleId} numbers={numbers} revisions={decided} />
 					) : null}
 				</section>
 			)}
 		</div>
+	)
+}
+
+function Rows({
+	articleId,
+	revisions,
+	numbers,
+}: {
+	articleId: string
+	revisions: readonly Revision[]
+	numbers: ReadonlyMap<string, number>
+}) {
+	return (
+		<ul className="flex flex-col">
+			{revisions.map((revision) => (
+				<RevisionRow
+					key={revision.id}
+					articleId={articleId}
+					numbers={numbers}
+					revision={revision}
+				/>
+			))}
+		</ul>
 	)
 }
 

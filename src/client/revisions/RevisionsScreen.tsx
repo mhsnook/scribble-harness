@@ -1,17 +1,25 @@
 import { type ReactNode, useState } from 'react'
 
 import type { Revision } from '../../shared/revision'
-import { sameJson } from '../../shared/version'
+import { sameJson, type Snapshot } from '../../shared/version'
 import { FrameBody } from '../components/Frame'
 import { Panel, PanelHeader } from '../components/Panel'
 import { Skeleton } from '../components/Skeleton'
 import { TitleBar } from '../components/TitleBar'
 import { Composer } from './Composer'
 import { AuthorLine } from './NamePrompt'
-import { versionNumbers, versionsOf } from './numbering'
+import { versionName, versionNumbers, versionsOf } from './numbering'
 import { RevisionList } from './RevisionList'
 import { StartRevision } from './StartRevision'
-import { readSnapshot, useFocusCount, useRead, useRevisions } from './store'
+import {
+	draftKey,
+	type Read,
+	toRead,
+	useDraftQuery,
+	useReadAgainOn,
+	useRevisions,
+	useVersionQuery,
+} from './store'
 import { nextPicked, VersionList } from './VersionList'
 import { VersionReader } from './VersionReader'
 
@@ -124,6 +132,15 @@ function countVersions(count: number): string {
 	return `${count} ${count === 1 ? 'Version' : 'Versions'}`
 }
 
+/** Whether the Draft differs from a Version, once both are read. */
+function changedSince(draft: Read<Snapshot>, saved: Read<Snapshot>): Read<boolean> {
+	if (draft.state === 'failed') return draft
+	if (saved.state === 'failed') return saved
+	if (draft.state !== 'read' || saved.state !== 'read') return { state: 'reading' }
+
+	return { state: 'read', value: !sameJson(draft.value, saved.value) }
+}
+
 /** Whether the Draft has changed since its newest Version, so the writer knows
  * whether saving one would keep anything new. */
 function DraftState({
@@ -133,23 +150,17 @@ function DraftState({
 	newest: string | null
 	numbers: ReadonlyMap<string, number>
 }) {
-	const { actions } = useRevisions()
-	// Read again on coming back to the window, because typing in the Draft syncs
-	// no row this screen hears.
-	const focused = useFocusCount()
-	const changed = useRead(
-		newest === null ? null : `${newest}:${focused}`,
-		async () => {
-			const [draft, saved] = await Promise.all([
-				actions.readDraft(),
-				readSnapshot(actions, newest ?? ''),
-			])
-
-			return !sameJson(draft, saved)
-		},
-		'The Draft did not open.',
-		// Against another Version it is another answer, so it is not shown early.
-		newest,
+	const store = useRevisions()
+	// Read when the Draft's head moves or the References change, and on coming
+	// back to the window, because typing in the Draft syncs no row this screen
+	// hears. Another newest Version is another query, so its answer is not shown
+	// early.
+	const draft = useDraftQuery(newest !== null)
+	const saved = useVersionQuery(newest)
+	useReadAgainOn(JSON.stringify([newest, store.references]), [draftKey(store.articleId)])
+	const changed = changedSince(
+		toRead(draft, 'The Draft did not open.'),
+		toRead(saved, 'The Draft did not open.'),
 	)
 
 	if (newest === null) return null
@@ -158,7 +169,7 @@ function DraftState({
 	if (changed.state === 'failed')
 		return <p className="text-12 text-muted">{changed.failure}</p>
 
-	const name = `Version ${numbers.get(newest) ?? ''}`.trim()
+	const name = versionName(numbers, newest)
 
 	return (
 		<p className="text-12 text-muted">

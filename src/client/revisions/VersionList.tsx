@@ -4,6 +4,7 @@ import { EmptySlot } from '../components/Field'
 import { Skeleton } from '../components/Skeleton'
 import { cx } from '../lib/cx'
 import { dateAndTime } from '../lib/when'
+import { versionName } from './numbering'
 
 /**
  * One line's Versions, newest first. Choosing a Version opens it; ticking a
@@ -22,7 +23,6 @@ export interface VersionListProps {
 	onTick: (oid: string) => void
 	/** What the list says when it holds nothing. */
 	empty: string
-	className?: string
 }
 
 export function VersionList({
@@ -32,23 +32,22 @@ export function VersionList({
 	onOpen,
 	onTick,
 	empty,
-	className,
 }: VersionListProps) {
 	if (versions === null) {
 		return (
-			<div className={cx('flex flex-col gap-2', className)}>
+			<div className="flex flex-col gap-2">
 				<Skeleton className="w-full" label="Opening the Versions" />
 				<Skeleton className="w-2/3" label="Opening the Versions" />
 			</div>
 		)
 	}
 
-	if (versions.length === 0) return <EmptySlot className={className}>{empty}</EmptySlot>
+	if (versions.length === 0) return <EmptySlot>{empty}</EmptySlot>
 
 	return (
-		<ol aria-label="Versions" className={cx('flex flex-col', className)}>
+		<ol aria-label="Versions" className="flex flex-col">
 			{versions.map((version) => {
-				const number = numbers.get(version.oid)
+				const name = versionName(numbers, version.oid)
 				const on = picked.includes(version.oid)
 
 				return (
@@ -61,7 +60,7 @@ export function VersionList({
 					>
 						<Check
 							checked={on}
-							label={`Compare Version ${number}`}
+							label={`Compare ${name}`}
 							onChange={() => onTick(version.oid)}
 						/>
 						<button
@@ -71,7 +70,7 @@ export function VersionList({
 							type="button"
 						>
 							<span className="flex items-baseline gap-2">
-								<span className="shrink-0 font-mono text-11 text-muted">{`Version ${number}`}</span>
+								<span className="shrink-0 font-mono text-11 text-muted">{name}</span>
 								<span className="min-w-0 truncate text-13 text-ink">
 									{version.message}
 								</span>

@@ -28,7 +28,7 @@ function RevisionsRoute() {
 	const navigate = useNavigate({ from: Route.fullPath })
 
 	return (
-		<RevisionsProvider value={useLiveRevisions()}>
+		<RevisionsProvider value={useLiveRevisions(articleId)}>
 			<Screen>
 				<RevisionsScreen
 					articleId={articleId}

@@ -227,3 +227,33 @@ function Control({
 		</button>
 	)
 }
+
+/** A Draft Panel before its Blocks are read: what it is opening, or why it
+ * could not. */
+export function UnreadDraftPanel({
+	title,
+	opening,
+	failure,
+	divider,
+	grow,
+	className,
+}: {
+	title: string
+	/** "Opening the Draft…" */
+	opening: string
+	failure: string | null
+	divider?: PanelProps['divider']
+	grow?: PanelProps['grow']
+	className?: string
+}) {
+	return (
+		<Panel className={className} divider={divider} grow={grow}>
+			<PanelHeader title={title} />
+			{failure === null ? (
+				<p className="text-12 text-faint">{opening}</p>
+			) : (
+				<Notice>{failure}</Notice>
+			)}
+		</Panel>
+	)
+}

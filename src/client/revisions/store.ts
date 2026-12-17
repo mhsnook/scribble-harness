@@ -1,8 +1,14 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import {
+	type QueryKey,
+	type UseQueryResult,
+	useQuery,
+	useQueryClient,
+} from '@tanstack/react-query'
+import { createContext, useContext, useEffect, useRef } from 'react'
 
 import type { Reference } from '../../shared/plan/schema'
 import type { Comment, Revision, Version } from '../../shared/revision'
-import type { RevisionsRpc } from '../../shared/revisions-rpc'
+import type { AcceptPreview, RevisionsRpc } from '../../shared/revisions-rpc'
 import type { Snapshot } from '../../shared/version'
 import { failureText } from '../lib/failure'
 
@@ -15,6 +21,8 @@ import { failureText } from '../lib/failure'
  * yet" from "none".
  */
 export type RevisionsStore = {
+	/** Names the reads in the query cache, so two Articles never share one. */
+	articleId: string
 	versions: Version[] | null
 	revisions: Revision[] | null
 	comments: Comment[] | null
@@ -43,100 +51,105 @@ export type Read<T> =
 	| { state: 'failed'; failure: string }
 
 /**
- * Snapshots by oid, one cache per set of actions. A Version never changes once
- * saved, so a snapshot read once is good for as long as the screen is open.
+ * A query as a screen shows it. A query read again keeps its last value until
+ * the new one lands, so what a person is doing beside it stays mounted.
  */
-const snapshotCache = new WeakMap<RevisionsRpc, Map<string, Promise<Snapshot>>>()
-
-export function readSnapshot(actions: RevisionsRpc, oid: string): Promise<Snapshot> {
-	const cache = snapshotCache.get(actions) ?? new Map<string, Promise<Snapshot>>()
-	snapshotCache.set(actions, cache)
-
-	const held = cache.get(oid)
-	if (held !== undefined) return held
-
-	const read = actions.readVersion(oid)
-	cache.set(oid, read)
-	// A failed read is forgotten, so opening the Version again tries again.
-	read.catch(() => cache.delete(oid))
-
-	return read
-}
-
-/**
- * Reads an async value, again whenever `key` changes. Null `key` reads nothing
- * and stays `reading`. The read is keyed rather than tracked by identity,
- * because the callers build `read` inline on every render.
- *
- * `subject` names what is read, and defaults to `key`. A read again of the same
- * subject keeps the last answer on screen until the new one lands, so that what
- * a person is doing beside it — a failure they are reading, a Comment half
- * typed — stays mounted. A read of a different subject answers `reading` until
- * it lands, because the last answer would be shown under the new one's name.
- */
-export function useRead<T>(
-	key: string | null,
-	read: () => Promise<T>,
-	what: string,
-	subject: string | null = key,
-): Read<T> {
-	const [held, setHeld] = useState<{ subject: string | null; read: Read<T> } | null>(null)
-
-	useEffect(() => {
-		if (key === null) return
-
-		let live = true
-		read().then(
-			(value) => {
-				if (live) setHeld({ subject, read: { state: 'read', value } })
-			},
-			(error: unknown) => {
-				if (live) {
-					setHeld({
-						subject,
-						read: { state: 'failed', failure: failureText(what, error) ?? what },
-					})
-				}
-			},
-		)
-
-		return () => {
-			live = false
+export function toRead<T>(query: UseQueryResult<T>, failureLead: string): Read<T> {
+	if (query.status === 'error') {
+		return {
+			state: 'failed',
+			failure: failureText(failureLead, query.error) ?? failureLead,
 		}
-		// `read` and `what` change identity every render and say nothing new; the
-		// key is what names the value, and the subject only changes with it.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [key])
+	}
 
-	return held === null || key === null || held.subject !== subject
-		? { state: 'reading' }
-		: held.read
+	return query.status === 'success'
+		? { state: 'read', value: query.data }
+		: { state: 'reading' }
 }
 
-/** One Version's snapshot, or null `oid` for none. */
-export function useSnapshot(oid: string | null): Read<Snapshot> {
-	const { actions } = useRevisions()
+/** The reads below fail once and say so, because a retry against an Article
+ * Agent that refused would only delay the sentence. */
+const once = { retry: false } as const
 
-	return useRead(
-		oid,
-		() => readSnapshot(actions, oid ?? ''),
-		'This Version did not open.',
-	)
+/**
+ * One Version's snapshot, or null `oid` for none. A Version never changes once
+ * saved, so it is read once. Another oid is another query, so opening another
+ * Version shows Loading rather than the last one's text under its name.
+ */
+export function useVersionQuery(oid: string | null): UseQueryResult<Snapshot> {
+	const { articleId, actions } = useRevisions()
+
+	return useQuery({
+		queryKey: ['version', articleId, oid],
+		queryFn: () => actions.readVersion(oid ?? ''),
+		enabled: oid !== null,
+		staleTime: Infinity,
+		...once,
+	})
+}
+
+export function useSnapshot(oid: string | null): Read<Snapshot> {
+	return toRead(useVersionQuery(oid), 'This Version did not open.')
+}
+
+export const draftKey = (articleId: string) => ['draft', articleId]
+export const previewKey = (articleId: string, revisionId: string) => [
+	'preview',
+	articleId,
+	revisionId,
+]
+
+/**
+ * The Draft as it stands. Stale as soon as it is read, because the Draft's
+ * typing syncs no row, so coming back to the window reads it again.
+ */
+export function useDraftQuery(enabled: boolean): UseQueryResult<Snapshot> {
+	const { articleId, actions } = useRevisions()
+
+	return useQuery({
+		queryKey: draftKey(articleId),
+		queryFn: () => actions.readDraft(),
+		enabled,
+		staleTime: 0,
+		...once,
+	})
+}
+
+/** What Accepting would do now, stale as soon as it is read for the reason the
+ * Draft is. */
+export function usePreviewQuery(
+	revisionId: string,
+	enabled: boolean,
+): UseQueryResult<AcceptPreview> {
+	const { articleId, actions } = useRevisions()
+
+	return useQuery({
+		queryKey: previewKey(articleId, revisionId),
+		queryFn: () => actions.previewAccept(revisionId),
+		enabled,
+		staleTime: 0,
+		...once,
+	})
 }
 
 /**
- * Counts the times the window has come back into focus, for a read to key on.
- * The Draft's typing syncs no row, so a read of the Draft goes stale while the
- * writer is in another tab, and coming back is when to read it again.
+ * Marks the queries named stale whenever `trigger` changes after the first
+ * render, so a mounted reader reads them again. The caller builds `trigger`
+ * from the rows the answers depend on.
  */
-export function useFocusCount(): number {
-	const [count, setCount] = useState(0)
+export function useReadAgainOn(trigger: string, keys: readonly QueryKey[]): void {
+	const client = useQueryClient()
+	const seen = useRef<string | null>(null)
 
 	useEffect(() => {
-		const again = () => setCount((held) => held + 1)
-		window.addEventListener('focus', again)
-		return () => window.removeEventListener('focus', again)
-	}, [])
-
-	return count
+		if (seen.current === null || seen.current === trigger) {
+			seen.current = trigger
+			return
+		}
+		seen.current = trigger
+		for (const queryKey of keys) void client.invalidateQueries({ queryKey })
+		// `keys` is built inline on every render and names the same queries, so
+		// only the trigger decides when they are read again.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [trigger, client])
 }

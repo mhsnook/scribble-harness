@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 
 import {
@@ -8,7 +9,13 @@ import {
 	type Comment,
 	type Revision,
 } from '../../shared/revision'
-import { mergeSnapshots, type Picks, redline, type Snapshot } from '../../shared/version'
+import {
+	mergeSnapshots,
+	type Picks,
+	type Redline,
+	redline,
+	type Snapshot,
+} from '../../shared/version'
 import { Button, ButtonGroup } from '../components/Button'
 import { EmptySlot, InlineInput } from '../components/Field'
 import { FrameBody } from '../components/Frame'
@@ -19,9 +26,10 @@ import { Rail } from '../components/Rail'
 import { Skeleton } from '../components/Skeleton'
 import { TitleBar } from '../components/TitleBar'
 import type { DraftStore } from '../lib/article'
+import { toggleOnRail } from '../lib/rail'
 import { useMounted } from '../lib/useMounted'
 import { AcceptBox, type RulingActions } from './AcceptBox'
-import { commentActions, commentPlace, redlineNaming } from './comments'
+import { commentActions, commentPlace, commentWords, redlineNaming } from './comments'
 import { CommentThread } from './CommentThread'
 import { Composer } from './Composer'
 import { Conversation, ConversationComposer } from './Conversation'
@@ -31,15 +39,20 @@ import { type MarginItem, RedlineView } from './RedlineView'
 import { ReferenceChanges } from './ReferenceChanges'
 import { RevisionStateChip } from './RevisionStateChip'
 import {
+	draftKey,
+	previewKey,
 	type Read,
 	type RevisionsStore,
-	useFocusCount,
-	useRead,
+	toRead,
+	useDraftQuery,
+	usePreviewQuery,
+	useReadAgainOn,
 	useRevisions,
 	useSnapshot,
 } from './store'
 import { revisionTimeline, threadsOf } from './timeline'
 import { useAction } from './useAction'
+import { firstViews, REVISION_VIEWS, type RevisionView } from './views'
 import { WritingPanel } from './WritingPanel'
 
 /**
@@ -47,32 +60,6 @@ import { WritingPanel } from './WritingPanel'
  * picked in the rail the way the Article screen picks its Panels: writing, the
  * Redline with its Comments in the margin, and the conversation.
  */
-
-export const REVISION_VIEWS = ['writing', 'redline', 'conversation'] as const
-export type RevisionView = (typeof REVISION_VIEWS)[number]
-
-/** What a Revision opens on: writing while it is being written, the Redline
- * after that, and the conversation beside either. */
-export function firstViews(revision: Revision): RevisionView[] {
-	return revision.state === 'drafting'
-		? ['writing', 'conversation']
-		: ['redline', 'conversation']
-}
-
-/** The open views after one is toggled, kept in rail order. The last one open
- * stays open, because a screen with no view is a screen with nothing on it. */
-export function nextViews(
-	open: readonly RevisionView[],
-	view: RevisionView,
-): RevisionView[] {
-	const next = open.includes(view)
-		? open.filter((held) => held !== view)
-		: [...open, view]
-
-	return next.length === 0
-		? [...open]
-		: REVISION_VIEWS.filter((one) => next.includes(one))
-}
 
 export interface RevisionScreenProps {
 	revisionId: string
@@ -151,23 +138,21 @@ function Opened({
 	const [ownViews, setOwnViews] = useState<readonly RevisionView[]>(
 		() => heldViews ?? firstViews(revision),
 	)
-	// Held by the caller only when it also hears the toggles; otherwise `views`
-	// is where the screen opens.
+	// The screen follows the caller's `views` only when the caller also hears
+	// the toggles, so a caller that only names `views` sets where it opens.
 	const views = onViews !== undefined && heldViews !== undefined ? heldViews : ownViews
-	const toggle = (view: RevisionView) => {
-		const next = nextViews(views, view)
+	const setViews = (next: RevisionView[]) => {
 		setOwnViews(next)
 		onViews?.(next)
 	}
+	const toggle = (view: RevisionView) =>
+		setViews(toggleOnRail(REVISION_VIEWS, views, view))
 	// Opens what suits the state a ruling moved the Revision to: writing closes on
 	// submit, because the Panel would hold only the sentence saying why. Skipped
 	// once the screen has gone, because the person has moved on.
 	const mounted = useMounted()
 	const openFor = (state: Revision['state']) => {
-		if (!mounted()) return
-		const next = firstViews({ ...revision, state })
-		setOwnViews(next)
-		onViews?.(next)
+		if (mounted()) setViews(firstViews({ ...revision, state }))
 	}
 
 	const [picks, setPicks] = useState<Picks>({})
@@ -183,25 +168,36 @@ function Opened({
 	const base = useSnapshot(revision.baseOid)
 	const head = useSnapshot(revision.headOid)
 
-	// Read again whenever something Accepting depends on lands: a Version, a
-	// Comment, the Revision's own row. The Draft's own typing syncs no row, so a
-	// refused Accept and the window coming back into focus read again too.
-	const [refusals, setRefusals] = useState(0)
-	const focused = useFocusCount()
-	const moment = `${revision.id}:${revision.updatedAt}:${store.versions?.length}:${comments.length}:${comments.filter((one) => one.state === 'open').length}:${refusals}:${focused}`
 	const accepting = revision.state !== 'accepted'
-	const draftNow = useRead(
-		accepting ? moment : null,
-		() => store.actions.readDraft(),
+	const shownSide: BaseSide = accepting ? side : 'author'
+	// The Draft is read only while the Redline is drawn against it.
+	const draftNow = toRead(
+		useDraftQuery(views.includes('redline') && shownSide === 'accepting'),
 		'The Draft did not open.',
-		'draft',
 	)
-	const preview = useRead(
-		revision.state === 'submitted' ? moment : null,
-		() => actions.previewAccept(revision.id),
+	const preview = toRead(
+		usePreviewQuery(revision.id, revision.state === 'submitted'),
 		'Accepting could not be checked.',
-		revision.id,
 	)
+
+	// Both are read again when a row their answer depends on lands: this
+	// Revision's threads, its head and state, a Version of the Draft, or the
+	// Plan's References. The Draft's own typing syncs no row, so coming back to
+	// the window and a refused Accept read them again too.
+	const readsAgain = [draftKey(store.articleId), previewKey(store.articleId, revision.id)]
+	useReadAgainOn(
+		JSON.stringify([
+			threads.map(({ comment, replies }) => [comment.id, comment.state, replies.length]),
+			revision.headOid,
+			revision.state,
+			(store.versions ?? [])
+				.filter((one) => one.revisionId === null)
+				.map((one) => one.oid),
+			store.references,
+		]),
+		readsAgain,
+	)
+	const client = useQueryClient()
 
 	// Paragraphs are numbered by where the author's Redline draws them, so a
 	// Comment's "¶3" reads the same whichever side the Redline is drawn against.
@@ -220,7 +216,9 @@ function Opened({
 	const refused = cannotComment(revision)
 	const onThread = commentActions(actions, revision.id)
 
-	const draftStore = revisionDraftStore(store, revision.id)
+	// Held for the life of the screen, because `useDraft` reads its Blocks once
+	// per store, and the route mounts a fresh screen for each Revision.
+	const [draftStore] = useState(() => revisionDraftStore(store, revision.id))
 
 	const ruling: RulingActions = {
 		submit: async () => {
@@ -237,7 +235,7 @@ function Opened({
 			} catch (error) {
 				// Refused most often because the Draft moved since the preview, so
 				// the Conflict it names needs a card to pick on.
-				setRefusals((count) => count + 1)
+				for (const queryKey of readsAgain) void client.invalidateQueries({ queryKey })
 				throw error
 			}
 			setPicks({})
@@ -273,7 +271,6 @@ function Opened({
 				card: (
 					<CommentThread
 						actions={onThread}
-						foldResolved
 						place={placeOf(thread.comment)}
 						references={store.references}
 						refused={refused}
@@ -290,30 +287,18 @@ function Opened({
 						card: (
 							<div className="rounded-lg border border-ink/40 bg-surface p-2.5">
 								<p className="label-meta mb-1.5">
-									{`${composing.type === 'source_request' ? 'Source request' : 'Comment'} · ${place(composing.blockId)}`}
+									{`${commentWords[composing.type].kind} · ${place(composing.blockId)}`}
 								</p>
 								<Composer
-									failure={
-										composing.type === 'source_request'
-											? 'The Source request was not sent.'
-											: 'The Comment was not sent.'
-									}
-									label={
-										composing.type === 'source_request'
-											? `What should support ${place(composing.blockId)}`
-											: `Comment on ${place(composing.blockId)}`
-									}
+									failure={commentWords[composing.type].sendFailure}
+									label={commentWords[composing.type].label(place(composing.blockId))}
 									onCancel={() => setComposing(null)}
 									onSend={async (body, author) => {
 										await addComment(composing.type, composing.blockId, body, author)
 										setComposing(null)
 									}}
-									placeholder={
-										composing.type === 'source_request'
-											? 'Which claim needs a source, and why'
-											: 'Comment'
-									}
-									send={composing.type === 'source_request' ? 'ask' : 'comment'}
+									placeholder={commentWords[composing.type].placeholder}
+									send={commentWords[composing.type].send}
 								/>
 							</div>
 						),
@@ -376,11 +361,12 @@ function Opened({
 							title="Redline"
 						/>
 						<p className="text-12 text-faint">
-							{side === 'author' || !accepting
+							{shownSide === 'author'
 								? `Against ${nameOf(revision.baseOid)} of the Draft, where this Revision started.`
 								: 'Against the Draft as it stands, with this Revision merged in.'}
 						</p>
 						<RedlinePane
+							authorRedline={authorRedline}
 							base={base}
 							cards={cards}
 							draftNow={draftNow}
@@ -398,7 +384,7 @@ function Opened({
 							picks={picks}
 							place={place}
 							revision={revision}
-							side={accepting ? side : 'author'}
+							side={shownSide}
 						/>
 					</Panel>
 				) : null}
@@ -453,18 +439,9 @@ function Opened({
 	)
 }
 
-/** The Revision's copy of the Draft, as the Draft Panel's store. One per
- * Revision and per seam, because `useDraft` reads its Blocks once per store. */
-const draftStores = new WeakMap<RevisionsStore['actions'], Map<string, DraftStore>>()
-
+/** The Revision's copy of the Draft, as the Draft Panel's store. */
 function revisionDraftStore(store: RevisionsStore, revisionId: string): DraftStore {
-	const held = draftStores.get(store.actions) ?? new Map<string, DraftStore>()
-	draftStores.set(store.actions, held)
-
-	const found = held.get(revisionId)
-	if (found !== undefined) return found
-
-	const made: DraftStore = {
+	return {
 		listBlocks: () => store.actions.listRevisionBlocks(revisionId),
 		// No Accept is ever written into a Revision's copy of the Draft.
 		openDraft: async () => ({
@@ -473,9 +450,6 @@ function revisionDraftStore(store: RevisionsStore, revisionId: string): DraftSto
 		}),
 		saveBlocks: (change) => store.actions.saveRevisionBlocks(revisionId, change),
 	}
-	held.set(revisionId, made)
-
-	return made
 }
 
 function RevisionHeader({
@@ -557,6 +531,7 @@ function TitleEdit({ revision, store }: { revision: Revision; store: RevisionsSt
  * arrived. */
 function RedlinePane({
 	revision,
+	authorRedline,
 	side,
 	base,
 	head,
@@ -568,6 +543,8 @@ function RedlinePane({
 	onAskSource,
 }: {
 	revision: Revision
+	/** What the author changed, drawn once the base and head are read. */
+	authorRedline: Redline | null
 	side: BaseSide
 	base: Read<Snapshot>
 	head: Read<Snapshot>
@@ -590,12 +567,10 @@ function RedlinePane({
 	const reads = side === 'author' ? [base, head] : [base, head, draftNow]
 	const failed = reads.find((read) => read.state === 'failed')
 	if (failed?.state === 'failed') return <Notice>{failed.failure}</Notice>
-	if (base.state !== 'read' || head.state !== 'read')
+	if (base.state !== 'read' || head.state !== 'read' || authorRedline === null)
 		return <Loading>Opening the Redline…</Loading>
 
 	if (side === 'author') {
-		const drawn = redline(base.value, head.value)
-
 		return (
 			<>
 				<RedlineView
@@ -603,9 +578,9 @@ function RedlinePane({
 					onAskSource={onAskSource}
 					onComment={onComment}
 					place={place}
-					redline={drawn}
+					redline={authorRedline}
 				/>
-				<ReferenceChanges changes={drawn.references} />
+				<ReferenceChanges changes={authorRedline.references} />
 			</>
 		)
 	}

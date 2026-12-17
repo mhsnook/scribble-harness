@@ -43,6 +43,7 @@ import {
 	toRound,
 } from '../../src/shared/sync'
 import { offers as seeded, plan as seededPlan } from './content'
+import { applyDraftChange } from './revisions'
 
 /**
  * An Article held in memory, so a story runs the real Ledger and the real
@@ -110,10 +111,10 @@ export function memoryDraftStore(
 		landedOids?: readonly string[]
 	} = {},
 ): DraftStore & { saves: DraftChange[]; land: (oid: string) => void } {
-	const rows = new Map((options.seed ?? []).map((row) => [row.id, { ...row }]))
+	let rows = applyDraftChange([], { blocks: [...(options.seed ?? [])], removed: [] })
 	const saves: DraftChange[] = []
 	const landed = [...(options.landedOids ?? [])]
-	const listed = () => [...rows.values()].sort((a, b) => a.ord - b.ord)
+	const listed = () => [...rows]
 
 	return {
 		saves,
@@ -135,8 +136,7 @@ export function memoryDraftStore(
 			saves.push(change)
 			if (options.reject !== undefined) return Promise.reject(new Error(options.reject))
 
-			for (const id of change.removed) rows.delete(id)
-			for (const block of change.blocks) rows.set(block.id, { ...block })
+			rows = applyDraftChange(rows, change)
 
 			return Promise.resolve({
 				savedAt: Date.now(),

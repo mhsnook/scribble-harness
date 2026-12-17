@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { PANELS, type PanelId } from '../components/PanelRail'
+import { toggleOnRail } from '../lib/rail'
 
 /** Which Panels the Article screen shows, and the tabs a narrow one gets — `docs/ui.md`. */
 
@@ -91,13 +92,7 @@ export function nextOpenPanels(
 	panel: PanelId,
 	narrow: boolean,
 ): PanelId[] {
-	if (narrow) return [panel]
-
-	if (held.includes(panel)) {
-		return held.length === 1 ? [...held] : held.filter((one) => one !== panel)
-	}
-
-	return PANELS.filter((one) => one === panel || held.includes(one))
+	return narrow ? [panel] : toggleOnRail(PANELS, held, panel)
 }
 
 /** What the Panels are worth against each other. The Draft is the writing

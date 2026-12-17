@@ -23,12 +23,11 @@ export type Action<Args extends unknown[]> = {
 type Waiting<Args> = { args: Args; settle: (landed: boolean) => void }
 
 /**
- * `what` opens the failure sentence: "The Version was not saved." `write` takes
- * the author first. With `named: false` the write needs no name, so it never
- * asks for one and takes whatever name is set, or an empty string.
+ * `write` takes the author first. With `named: false` the write needs no name,
+ * so it never asks for one and takes whatever name is set, or an empty string.
  */
 export function useAction<Args extends unknown[]>(
-	what: string,
+	failureLead: string,
 	write: (author: string, ...args: Args) => Promise<unknown>,
 	{ named = true }: { named?: boolean } = {},
 ): Action<Args> {
@@ -45,7 +44,7 @@ export function useAction<Args extends unknown[]>(
 			await write(author, ...args)
 			return true
 		} catch (error) {
-			setFailure(failureText(what, error))
+			setFailure(failureText(failureLead, error))
 			return false
 		} finally {
 			setPending(false)

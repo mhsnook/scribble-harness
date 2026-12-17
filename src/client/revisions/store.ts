@@ -67,13 +67,17 @@ export function readSnapshot(actions: RevisionsRpc, oid: string): Promise<Snapsh
  * Reads an async value, again whenever `key` changes. Null `key` reads nothing
  * and stays `reading`. The read is keyed rather than tracked by identity,
  * because the callers build `read` inline on every render.
+ *
+ * Answers `reading` only before the first read lands. A read again keeps the
+ * last answer on screen until the new one lands, so that what a person is doing
+ * beside it — a failure they are reading, a Comment half typed — stays mounted.
  */
 export function useRead<T>(
 	key: string | null,
 	read: () => Promise<T>,
 	what: string,
 ): Read<T> {
-	const [held, setHeld] = useState<{ key: string; read: Read<T> } | null>(null)
+	const [held, setHeld] = useState<Read<T> | null>(null)
 
 	useEffect(() => {
 		if (key === null) return
@@ -81,14 +85,11 @@ export function useRead<T>(
 		let live = true
 		read().then(
 			(value) => {
-				if (live) setHeld({ key, read: { state: 'read', value } })
+				if (live) setHeld({ state: 'read', value })
 			},
 			(error: unknown) => {
 				if (live) {
-					setHeld({
-						key,
-						read: { state: 'failed', failure: failureText(what, error) ?? what },
-					})
+					setHeld({ state: 'failed', failure: failureText(what, error) ?? what })
 				}
 			},
 		)
@@ -101,7 +102,7 @@ export function useRead<T>(
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [key])
 
-	return held === null || held.key !== key ? { state: 'reading' } : held.read
+	return held === null || key === null ? { state: 'reading' } : held
 }
 
 /** One Version's snapshot, or null `oid` for none. */

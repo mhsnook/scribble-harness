@@ -431,6 +431,14 @@ export const N_StalePreview: Story = {
 			timeout,
 		)
 
+		// The read again keeps the ruling box mounted, so the failure stays to read,
+		// and coming back to the window keeps it too.
+		await expect(canvas.getByText(/The Revision was not Accepted\./)).toBeVisible()
+		window.dispatchEvent(new Event('focus'))
+		await new Promise((settle) => setTimeout(settle, 300))
+		await expect(canvas.getByText(/The Revision was not Accepted\./)).toBeVisible()
+		await expect(canvas.queryByText(/Checking what Accepting would do/)).toBeNull()
+
 		// Clicking Accept scrolled the conversation to bring the button into view.
 		// Back at the top, the layout check scrolls each Panel from where a reader
 		// opening the screen would find it.
@@ -546,5 +554,33 @@ export const Q_WithdrawAsAnother: Story = {
 		await expect(
 			margin.getByRole('article', { name: 'Source request from Tomás' }),
 		).toBeVisible()
+	},
+}
+
+export const R_ComingBack: Story = {
+	name: '7(r) Coming back to the window keeps a Comment half typed',
+	render: () => <RevisionSubmittedScreen />,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement)
+		await waitFor(
+			() =>
+				expect(canvas.getByRole('region', { name: 'Comments beside the paragraphs' })),
+			timeout,
+		)
+		await userEvent.click(canvas.getByRole('button', { name: 'what Accepting would do' }))
+		const gutter = await waitFor(
+			() => canvas.getAllByRole('button', { name: /^Comment on ¶/ })[0],
+			timeout,
+		)
+		await userEvent.click(gutter)
+		const box = canvas.getByPlaceholderText('Comment')
+		await userEvent.type(box, 'Half a thought')
+
+		// The Draft and the preview are read again on focus, and the Redline they
+		// draw stays mounted while they are.
+		window.dispatchEvent(new Event('focus'))
+		await new Promise((settle) => setTimeout(settle, 300))
+		await expect(canvas.queryByText(/Opening the Draft/)).toBeNull()
+		await expect(canvas.getByPlaceholderText('Comment')).toHaveValue('Half a thought')
 	},
 }

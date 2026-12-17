@@ -34,6 +34,7 @@ export const versionRowSchema = z.object({
 	author: z.string(),
 	/** JSON text of `string[]`. */
 	parent_oids: z.string(),
+	accepted_revision_id: z.string().nullable(),
 	created_at: z.number(),
 })
 export type VersionRow = z.infer<typeof versionRowSchema>
@@ -94,8 +95,8 @@ export const commentCollection = definePartyCollection({
 	schema: commentRowSchema,
 })
 
-/** Kept apart from `syncCollections` in `sync.ts`, so the Article Agent joins them
- * to the ones it serves once it creates their tables. */
+/** `syncCollections` in `sync.ts` ends with these, and the Article Agent serves
+ * them all. */
 export const revisionCollections = [
 	versionCollection,
 	revisionCollection,
@@ -109,6 +110,7 @@ export function toVersion(row: VersionRow): Version {
 		message: row.message,
 		author: row.author,
 		parentOids: JSON.parse(row.parent_oids) as string[],
+		acceptedRevisionId: row.accepted_revision_id,
 		createdAt: row.created_at,
 	}
 }
@@ -120,6 +122,7 @@ export function fromVersion(version: Version): VersionRow {
 		message: version.message,
 		author: version.author,
 		parent_oids: JSON.stringify(version.parentOids),
+		accepted_revision_id: version.acceptedRevisionId,
 		created_at: version.createdAt,
 	}
 }

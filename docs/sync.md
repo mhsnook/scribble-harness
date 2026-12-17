@@ -1,7 +1,8 @@
 # Sync
 
 party-db (`mhsnook/party-db`, checked out at `~/code/party-db`) runs inside the Article Agent
-and serves the `note`, `round` and `offer` collections. Issue #92 set these rules.
+and serves the `note`, `round` and `offer` collections, and the `version`, `revision` and
+`comment` collections of [`revisions.md`](./revisions.md). Issue #92 set these rules.
 
 The Document Room is a second room, one per document, serving `page`, `scan` and `scan_job`
 (`docs/documents.md`). It subclasses `PartyDbServer` directly, since it has no Agents SDK
@@ -39,7 +40,9 @@ because the oplog carries writes.
 Batch what a subscriber should see together. The Guide writes a Round's Notes and its settle
 in one commit, so a subscriber that hears the Round settle already holds its Notes. A research
 turn commits its Offers in one batch, so a turn that found seventeen things costs one batch
-rather than seventeen.
+rather than seventeen. Accepting a Revision commits the merge's `version` row and the Accepted
+`revision` row together, so a subscriber that sees the Revision Accepted already holds the
+Version it produced.
 
 Rulings stay on `@callable` RPC, because that is where their guards live, and they call
 `commit()` so the ruled row syncs. The rows landing is the announcement, which is why we
@@ -62,10 +65,12 @@ the next guard. A typed rejection out of `commit()` retires this.
 
 ## Schemas
 
-`src/shared/sync.ts` declares the three collections as the columns stand — snake_case, and
+`src/shared/sync.ts` declares the `note`, `round` and `offer` collections as the columns stand — snake_case, and
 JSON columns as the text they store — and owns the one mapping to the shapes the app reads.
 JSON-typed fields would arrive unparsed anyway, because party-db's column codec reads Zod v3
-internals and this repo is on Zod v4 (party-db#45).
+internals and this repo is on Zod v4 (party-db#45). `src/shared/revision-sync.ts` does the
+same for `version`, `revision` and `comment`, and `syncCollections` ends with them, so the
+Article Agent and the client both name all six.
 
 ## Migrations
 

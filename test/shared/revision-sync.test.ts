@@ -28,6 +28,7 @@ const version: Version = {
 	message: 'Correct the opening year',
 	author: 'Ada',
 	parentOids: [oid('a'), oid('b')],
+	acceptedRevisionId: null,
 	createdAt: 10,
 }
 
@@ -71,6 +72,14 @@ describe('the version row', () => {
 		expect(row.parent_oids).toBe(JSON.stringify([oid('a'), oid('b')]))
 		expect(toVersion(row)).toEqual(version)
 		expect(versionSchema.parse(toVersion(row))).toEqual(version)
+	})
+
+	it('names the Revision on the Version that Accepting wrote', () => {
+		const merge = { ...version, revisionId: null, acceptedRevisionId: 'rev1' }
+		const row = fromVersion(merge)
+
+		expect(row.accepted_revision_id).toBe('rev1')
+		expect(toVersion(row)).toEqual(merge)
 	})
 
 	it('keeps null for a Version of the Draft', () => {

@@ -80,7 +80,7 @@ describe('the Revision state machine', () => {
 
 	it('refuses to submit a Revision with no Version', () => {
 		expect(cannotSubmit(revision('drafting', { headOid: null }))).toBe(
-			'Revision "Fix the dates" has no Version yet. Save a Version before submitting it.',
+			'Revision “Fix the dates” has no Version yet. Save a Version before submitting it.',
 		)
 	})
 
@@ -91,7 +91,7 @@ describe('the Revision state machine', () => {
 	it('declines a Revision being written or submitted', () => {
 		expect(allowed(cannotDecline)).toEqual(['drafting', 'submitted'])
 		expect(cannotDecline(revision('accepted'))).toBe(
-			'Revision "Fix the dates" is Accepted, which is final.',
+			'Revision “Fix the dates” is Accepted, which is final.',
 		)
 	})
 
@@ -106,7 +106,7 @@ describe('the Revision state machine', () => {
 	it('lets the author write while the Revision is being written', () => {
 		expect(allowed(cannotWrite)).toEqual(['drafting'])
 		expect(cannotWrite(revision('submitted'))).toBe(
-			'Revision "Fix the dates" is submitted. Withdraw it to keep writing.',
+			'Revision “Fix the dates” is submitted. Withdraw it to keep writing.',
 		)
 	})
 

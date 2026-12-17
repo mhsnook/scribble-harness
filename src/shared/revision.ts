@@ -28,6 +28,9 @@ export const versionSchema = z.strictObject({
 	author: authorSchema,
 	/** Two for the Version that Accepting writes, one for every other but the first. */
 	parentOids: z.array(oidSchema),
+	/** The Revision that Accepting merged to write this Version, and null on every
+	 * other. `revisionId` stays null on it, because it is a Version of the Draft. */
+	acceptedRevisionId: idSchema.nullable(),
 	createdAt: z.number(),
 })
 export type Version = z.infer<typeof versionSchema>
@@ -92,7 +95,7 @@ export type Comment = z.infer<typeof commentSchema>
 // so the Article Agent throws the sentence and a client can show it on a disabled button.
 
 function named(revision: Revision): string {
-	return `Revision "${revision.title}"`
+	return `Revision “${revision.title}”`
 }
 
 export function cannotSubmit(revision: Revision): string | null {

@@ -31,8 +31,12 @@ export async function openAgentSocket(name: string) {
 
 	/** The first untaken frame the predicate accepts. Polls, because a broadcast
 	 * arrives whenever the Agent sends it. */
-	async function take(match: (frame: Frame) => boolean, wanted: string): Promise<Frame> {
-		const deadline = Date.now() + 2000
+	async function take(
+		match: (frame: Frame) => boolean,
+		wanted: string,
+		waitMs = 2000,
+	): Promise<Frame> {
+		const deadline = Date.now() + waitMs
 		do {
 			const index = frames.findIndex(match)
 			if (index !== -1) return frames.splice(index, 1)[0]
@@ -106,7 +110,8 @@ export async function openAgentSocket(name: string) {
 			return readChatStream(id)
 		},
 
-		/** Call a `@callable` method and wait for its answer. */
+		/** Call a `@callable` method and wait for its answer. The wait is long,
+		 * because a call that writes a Version pushes to Artifacts several times. */
 		async call<T>(method: string, ...args: unknown[]): Promise<T> {
 			const id = crypto.randomUUID()
 			socket.send(JSON.stringify({ type: 'rpc', id, method, args }))
@@ -114,6 +119,7 @@ export async function openAgentSocket(name: string) {
 			const frame = await take(
 				(candidate) => candidate.type === 'rpc' && candidate.id === id,
 				`rpc answer to ${method}`,
+				20_000,
 			)
 			if (frame.success !== true) throw new Error(String(frame.error))
 

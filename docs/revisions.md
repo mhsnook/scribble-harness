@@ -38,15 +38,40 @@ Git holds content and history. SQLite holds everything the Team rules on, becaus
 is a guarded row write and a synced row reaches the other person without a reload
 ([`sync.md`](./sync.md)). A `version` row repeats a commit's hash, message, author and time,
 so that the list of Versions is a live query and no screen waits on git to draw it.
+The row of a Version that Accepting wrote names the Revision it merged in
+`accepted_revision_id`, so a screen pairs the two by id rather than by the commit message,
+which a writer may type too.
 
-One Artifacts repo per Article, named for the Article id and created when the first Version
-is saved. The Draft's Versions are commits on `main`. A Revision's Versions are commits on a
-branch named for the Revision id. Accepting a Revision writes a merge commit on `main` with
-both heads as parents.
+One Artifacts repo per Article, named `article-<id>` for the Article id and created when the
+first Version is saved. The Draft's Versions are commits on `main`. A Revision's Versions are
+commits on a branch named for the Revision id. Accepting a Revision writes a merge commit on
+`main` with both heads as parents, and that commit carries the whole merged tree, so reading
+it needs neither parent.
+
+A `revision` row stores the Version it started from as `base_oid`, because its branch does
+not exist until the Revision saves a first Version, and git cannot say where a branch with no
+commit starts. The first Version on the branch takes `base_oid` as its parent.
 
 The Artifacts binding creates repos, mints tokens, and reads commits. It cannot write a
 commit, because Artifacts takes writes over the Git protocol alone, so the Article Agent
-writes with `isomorphic-git` over an in-memory filesystem.
+writes with `isomorphic-git` over an in-memory filesystem. A git commit needs an email, and
+the app holds no address for anyone, so every commit carries the placeholder
+`writer@scribble.invalid` and the name the person typed.
+
+The Article Agent makes one git write at a time per Article. A Durable Object takes the next
+call at every `await`, so two saves would otherwise read one head, and one would lose. Every
+call that pushes a commit, moves a Revision, or moves a Comment waits in one queue in memory
+(`src/server/revisions/revisions.ts`). The queue dies with the Durable Object, and so do the
+calls it holds, so it needs to survive nothing. What a lost call leaves half done is in git:
+a push is a compare-and-swap on the branch head, so the next push to that branch fails as
+stale, and the Article Agent then records every commit at the head that has no `version` row
+before it runs the call again.
+
+The Article Agent caches each Version's files in its SQLite, keyed by commit oid, because
+reading a Version from Artifacts costs one binding call per file, which measured 3–4 s for 150 files on the local simulator. A
+commit never changes, so the cache cannot go stale; Artifacts stays the source of truth, and
+a missing entry is read from there again. A Durable Object refuses a row over 2 MB, so a
+large Version is stored in parts.
 
 ## What a Version holds
 
@@ -104,7 +129,18 @@ Accepting runs in this order, and stops at the first step that fails:
 3. Push the merge commit to `main`.
 4. Write the merged Blocks to the `block` table, keeping every Block id, so a Note
    anchored to a paragraph still points at it.
-5. Mark the Revision `accepted`.
+5. Mark the Revision `accepted`, in one commit with the merge's `version` row, so a
+   subscriber that sees the Revision Accepted already holds its merge.
+
+Steps 1 and 2 read the same Draft, so the Article Agent checks the refusals of step 2
+before it runs step 1, and a refused Accept saves no Version.
+
+A push in step 1 or 3 that meets a moved head records the commits that moved it and runs
+Accepting again from step 1, at most three more times. If the call is lost after step 3,
+`main` ends on a merge whose second parent is the Revision's head and that has no
+`version` row. The next push to `main` meets it as a moved head, and the Article Agent
+then runs steps 4 and 5 for that merge. So a retried Accept finds the Revision Accepted
+and writes no second merge.
 
 The Article Agent writes the Draft in step 4, which the client alone does everywhere else
 ([`draft.md`](./draft.md)). A Draft Panel open in another tab holds the Blocks from before

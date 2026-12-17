@@ -196,6 +196,21 @@
 		background: var(--color-accent-edge);
 	}
 
+	/* A Redline draws each Block in a box of its own, with its label and
+	   controls, so the space between Blocks is set on the boxes and the
+	   sibling rules above never meet. */
+	.prose-draft .redline-block > * {
+		margin-top: 0;
+	}
+
+	.prose-draft .redline-block + .redline-block {
+		margin-top: 1.1em;
+	}
+
+	.prose-draft .redline-block + .redline-block:has(> :is(h2, h3, h4)) {
+		margin-top: 1.75em;
+	}
+
 	/* The section break the writer places — docs/draft.md. */
 	.prose-draft hr {
 		margin: 1.75em 0;

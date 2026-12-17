@@ -5,9 +5,10 @@ import { useArticleTitle } from '../article/title'
 import { Screen } from '../components/Frame'
 import { BackLink } from '../components/TitleBar'
 import { revisionsLink } from '../revisions/links'
-import { REVISION_VIEWS, RevisionScreen } from '../revisions/RevisionScreen'
+import { RevisionScreen } from '../revisions/RevisionScreen'
 import { RevisionsProvider } from '../revisions/store'
 import { useLiveRevisions } from '../revisions/useLiveRevisions'
+import { REVISION_VIEWS } from '../revisions/views'
 
 /** One Revision — `docs/revisions.md`, "The screens". The open views live in
  * `?views=`, so a link opens the Revision the way it was being read. With none

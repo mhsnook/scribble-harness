@@ -3,10 +3,8 @@ import { useState } from 'react'
 import { Frame } from '../../../src/client/components/Frame'
 import { BackLink } from '../../../src/client/components/TitleBar'
 import { revisionsLink } from '../../../src/client/revisions/links'
-import {
-	type RevisionView,
-	RevisionScreen,
-} from '../../../src/client/revisions/RevisionScreen'
+import { RevisionScreen } from '../../../src/client/revisions/RevisionScreen'
+import type { RevisionView } from '../../../src/client/revisions/views'
 import { ARTICLE_TITLE } from '../../mock/content'
 import { MockRevisions } from '../../mock/MockRevisions'
 import type { MemoryRevisions, MemoryRevisionsOptions } from '../../mock/revisions'

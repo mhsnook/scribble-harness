@@ -9,7 +9,8 @@ The writer writes the prose and an AI acts as a guide. The architecture is in
 
 ## Running it
 
-Node 22 and pnpm 11.
+Node 22, pnpm 11, and Git 2.32 or later on the `PATH` of the shell that runs `pnpm dev` or
+`pnpm test`.
 
 ```sh
 pnpm install
@@ -32,6 +33,19 @@ Run `pnpm db:migrate` again whenever a file lands in `migrations/`, and again if
 `database_id` in `wrangler.jsonc` changes — the local database is stored under that id, so a
 new one starts empty and every index route answers 500 until it is migrated. It is local
 only; the test suite applies the same files itself, so `pnpm test` needs nothing set up.
+
+### Versions on your machine
+
+Each Article's Versions live in a git repo in Cloudflare Artifacts
+([`docs/revisions.md`](./docs/revisions.md)). `pnpm dev` and the worker tests run the
+`ARTIFACTS` binding on Artifacts' local simulator, which drives the Git on your machine, so
+they need no Cloudflare login. Without Git, or with one older than 2.32, the simulator fails
+at startup and names the version it wants.
+
+`pnpm dev` keeps its repos under `.wrangler/state/v3/artifacts/`. Stop `pnpm dev` and delete
+that folder to start again with none. Each repo's Git remote is a loopback URL on a port the
+simulator picks and prints at startup, so take the remote from the binding rather than
+writing it down.
 
 ### Running the stories
 

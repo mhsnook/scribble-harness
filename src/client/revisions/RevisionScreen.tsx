@@ -9,7 +9,13 @@ import {
 	type Comment,
 	type Revision,
 } from '../../shared/revision'
-import { mergeSnapshots, type Picks, redline, type Snapshot } from '../../shared/version'
+import {
+	mergeSnapshots,
+	type Picks,
+	type Redline,
+	redline,
+	type Snapshot,
+} from '../../shared/version'
 import { Button, ButtonGroup } from '../components/Button'
 import { EmptySlot, InlineInput } from '../components/Field'
 import { FrameBody } from '../components/Frame'
@@ -366,11 +372,12 @@ function Opened({
 							title="Redline"
 						/>
 						<p className="text-12 text-faint">
-							{side === 'author' || !accepting
+							{shownSide === 'author'
 								? `Against ${nameOf(revision.baseOid)} of the Draft, where this Revision started.`
 								: 'Against the Draft as it stands, with this Revision merged in.'}
 						</p>
 						<RedlinePane
+							authorRedline={authorRedline}
 							base={base}
 							cards={cards}
 							draftNow={draftNow}
@@ -388,7 +395,7 @@ function Opened({
 							picks={picks}
 							place={place}
 							revision={revision}
-							side={accepting ? side : 'author'}
+							side={shownSide}
 						/>
 					</Panel>
 				) : null}
@@ -547,6 +554,7 @@ function TitleEdit({ revision, store }: { revision: Revision; store: RevisionsSt
  * arrived. */
 function RedlinePane({
 	revision,
+	authorRedline,
 	side,
 	base,
 	head,
@@ -558,6 +566,8 @@ function RedlinePane({
 	onAskSource,
 }: {
 	revision: Revision
+	/** What the author changed, drawn once the base and head are read. */
+	authorRedline: Redline | null
 	side: BaseSide
 	base: Read<Snapshot>
 	head: Read<Snapshot>
@@ -580,12 +590,10 @@ function RedlinePane({
 	const reads = side === 'author' ? [base, head] : [base, head, draftNow]
 	const failed = reads.find((read) => read.state === 'failed')
 	if (failed?.state === 'failed') return <Notice>{failed.failure}</Notice>
-	if (base.state !== 'read' || head.state !== 'read')
+	if (base.state !== 'read' || head.state !== 'read' || authorRedline === null)
 		return <Loading>Opening the Redline…</Loading>
 
 	if (side === 'author') {
-		const drawn = redline(base.value, head.value)
-
 		return (
 			<>
 				<RedlineView
@@ -593,9 +601,9 @@ function RedlinePane({
 					onAskSource={onAskSource}
 					onComment={onComment}
 					place={place}
-					redline={drawn}
+					redline={authorRedline}
 				/>
-				<ReferenceChanges changes={drawn.references} />
+				<ReferenceChanges changes={authorRedline.references} />
 			</>
 		)
 	}

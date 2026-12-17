@@ -94,8 +94,8 @@ export const commentCollection = definePartyCollection({
 	schema: commentRowSchema,
 })
 
-/** Kept apart from `syncCollections` in `sync.ts`, so the Article Agent joins them
- * to the ones it serves once it creates their tables. */
+/** `syncCollections` in `sync.ts` ends with these, and the Article Agent serves
+ * them all. */
 export const revisionCollections = [
 	versionCollection,
 	revisionCollection,

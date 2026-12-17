@@ -75,6 +75,7 @@ import { model } from './llm/model'
 import { reviewTurn } from './llm/review'
 import { anchorFor, type ReviewPack } from './llm/review-pack'
 import { webSearch, type WebSearch } from './llm/search'
+import { createRevisionTables } from './revisions/tables'
 
 /** One Block row as SQLite returns it. `this.sql` asserts the row type rather
  * than checking it, and this class is the table's only writer, so the columns
@@ -203,6 +204,8 @@ export class ArticleAgent extends AIChatAgent<Env, Plan> {
 			CREATE UNIQUE INDEX IF NOT EXISTS round_one_running
 			ON round (state) WHERE state = 'running'
 		`
+
+		createRevisionTables(this.ctx.storage.sql)
 
 		// The party-db core (`docs/sync.md`). The tables above are this class's DDL; the
 		// core CRUDs over them, adds its `_oplog`, and fans committed batches

@@ -194,11 +194,13 @@ function Opened({
 		accepting ? moment : null,
 		() => store.actions.readDraft(),
 		'The Draft did not open.',
+		'draft',
 	)
 	const preview = useRead(
 		revision.state === 'submitted' ? moment : null,
 		() => actions.previewAccept(revision.id),
 		'Accepting could not be checked.',
+		revision.id,
 	)
 
 	// Paragraphs are numbered by where the author's Redline draws them, so a

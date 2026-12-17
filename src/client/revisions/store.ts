@@ -68,16 +68,19 @@ export function readSnapshot(actions: RevisionsRpc, oid: string): Promise<Snapsh
  * and stays `reading`. The read is keyed rather than tracked by identity,
  * because the callers build `read` inline on every render.
  *
- * Answers `reading` only before the first read lands. A read again keeps the
- * last answer on screen until the new one lands, so that what a person is doing
- * beside it — a failure they are reading, a Comment half typed — stays mounted.
+ * `subject` names what is read, and defaults to `key`. A read again of the same
+ * subject keeps the last answer on screen until the new one lands, so that what
+ * a person is doing beside it — a failure they are reading, a Comment half
+ * typed — stays mounted. A read of a different subject answers `reading` until
+ * it lands, because the last answer would be shown under the new one's name.
  */
 export function useRead<T>(
 	key: string | null,
 	read: () => Promise<T>,
 	what: string,
+	subject: string | null = key,
 ): Read<T> {
-	const [held, setHeld] = useState<Read<T> | null>(null)
+	const [held, setHeld] = useState<{ subject: string | null; read: Read<T> } | null>(null)
 
 	useEffect(() => {
 		if (key === null) return
@@ -85,11 +88,14 @@ export function useRead<T>(
 		let live = true
 		read().then(
 			(value) => {
-				if (live) setHeld({ state: 'read', value })
+				if (live) setHeld({ subject, read: { state: 'read', value } })
 			},
 			(error: unknown) => {
 				if (live) {
-					setHeld({ state: 'failed', failure: failureText(what, error) ?? what })
+					setHeld({
+						subject,
+						read: { state: 'failed', failure: failureText(what, error) ?? what },
+					})
 				}
 			},
 		)
@@ -98,11 +104,13 @@ export function useRead<T>(
 			live = false
 		}
 		// `read` and `what` change identity every render and say nothing new; the
-		// key is what names the value.
+		// key is what names the value, and the subject only changes with it.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [key])
 
-	return held === null || key === null ? { state: 'reading' } : held
+	return held === null || key === null || held.subject !== subject
+		? { state: 'reading' }
+		: held.read
 }
 
 /** One Version's snapshot, or null `oid` for none. */

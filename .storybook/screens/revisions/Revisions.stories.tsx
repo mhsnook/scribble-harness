@@ -142,6 +142,30 @@ export const D_VersionOpen: Story = {
 	},
 }
 
+export const D2_AnotherVersion: Story = {
+	name: '7(d2) Opening another Version after one is read',
+	render: () => <VersionOpenScreen />,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement)
+		await waitFor(
+			() =>
+				expect(canvas.getAllByText(/We did not decide to stop building/)).toHaveLength(2),
+			timeout,
+		)
+
+		// Version 1 is another Version, so Version 3's prose is never shown under
+		// its name while it is read.
+		await userEvent.click(canvas.getByRole('button', { name: /^Version 1 / }))
+		const opened = within(canvas.getByRole('article', { name: 'Version 1' }))
+		await expect(opened.getByText('Opening the Version…')).toBeVisible()
+		await expect(opened.queryByText(/We did not decide to stop building/)).toBeNull()
+		await waitFor(
+			() => expect(opened.queryByText('Opening the Version…')).toBeNull(),
+			timeout,
+		)
+	},
+}
+
 export const E_VersionsCompared: Story = {
 	name: '7(e) Two Versions compared',
 	render: () => <VersionsComparedScreen />,

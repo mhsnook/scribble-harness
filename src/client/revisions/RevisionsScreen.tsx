@@ -148,6 +148,8 @@ function DraftState({
 			return !sameJson(draft, saved)
 		},
 		'The Draft did not open.',
+		// Against another Version it is another answer, so it is not shown early.
+		newest,
 	)
 
 	if (newest === null) return null

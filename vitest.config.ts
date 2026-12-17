@@ -1,4 +1,4 @@
-import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-pool-workers'
+import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin'
 import babel from '@rolldown/plugin-babel'
 import { storybookTest } from '@storybook/addon-vitest/vitest-plugin'
 import tailwindcss from '@tailwindcss/vite'
@@ -22,7 +22,7 @@ import { defineConfig } from 'vitest/config'
 // to be awaited before the config object is built.
 const storybookPlugins = await storybookTest({ configDir: '.storybook' })
 
-// `migrations_dir` in wrangler.jsonc is read by the CLI, not by the test pool,
+// `migrations_dir` in wrangler.jsonc is read by the CLI, not by the test plugin,
 // so the files are read here and applied by test/worker/apply-migrations.ts.
 const migrations = await readD1Migrations('./migrations')
 
@@ -50,9 +50,12 @@ export default defineConfig({
 					// Article Agent, and the two files share no plugins, so it is named
 					// in both.
 					agents(),
-					// `cloudflareTest` is the current API. Most docs still show
-					// `defineWorkersConfig` with `poolOptions.workers`, which no longer
-					// resolves — the package stopped exporting "./config".
+					// From `@cloudflare/vitest-plugin` rather than
+					// `@cloudflare/vitest-pool-workers`, because only the plugin runs
+					// the Artifacts binding on the local simulator; the pool needs a
+					// Cloudflare login for it. Most docs still show
+					// `defineWorkersConfig` with `poolOptions.workers`, which the plugin
+					// does not export.
 					cloudflareTest({
 						wrangler: { configPath: './wrangler.jsonc' },
 						// The AI binding is the only remote-only one and no test calls a

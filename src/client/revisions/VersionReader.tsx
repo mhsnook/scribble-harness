@@ -8,6 +8,7 @@ import { Notice } from '../components/Notice'
 import { dateAndTime } from '../lib/when'
 import { BlockView } from './BlockView'
 import { redlineNaming } from './comments'
+import { versionName } from './numbering'
 import { RedlineView } from './RedlineView'
 import { ReferenceChanges, ReferenceListing } from './ReferenceChanges'
 import { type Read, useSnapshot } from './store'
@@ -43,7 +44,7 @@ export function VersionReader({ picked, versions, numbers }: VersionReaderProps)
 		)
 	}
 
-	const name = (version: Version) => `Version ${numbers.get(version.oid) ?? ''}`.trim()
+	const name = (version: Version) => versionName(numbers, version.oid)
 
 	if (second === undefined) {
 		return (

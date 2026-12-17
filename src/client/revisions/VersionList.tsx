@@ -4,6 +4,7 @@ import { EmptySlot } from '../components/Field'
 import { Skeleton } from '../components/Skeleton'
 import { cx } from '../lib/cx'
 import { dateAndTime } from '../lib/when'
+import { versionName } from './numbering'
 
 /**
  * One line's Versions, newest first. Choosing a Version opens it; ticking a
@@ -46,7 +47,7 @@ export function VersionList({
 	return (
 		<ol aria-label="Versions" className="flex flex-col">
 			{versions.map((version) => {
-				const number = numbers.get(version.oid)
+				const name = versionName(numbers, version.oid)
 				const on = picked.includes(version.oid)
 
 				return (
@@ -59,7 +60,7 @@ export function VersionList({
 					>
 						<Check
 							checked={on}
-							label={`Compare Version ${number}`}
+							label={`Compare ${name}`}
 							onChange={() => onTick(version.oid)}
 						/>
 						<button
@@ -69,7 +70,7 @@ export function VersionList({
 							type="button"
 						>
 							<span className="flex items-baseline gap-2">
-								<span className="shrink-0 font-mono text-11 text-muted">{`Version ${number}`}</span>
+								<span className="shrink-0 font-mono text-11 text-muted">{name}</span>
 								<span className="min-w-0 truncate text-13 text-ink">
 									{version.message}
 								</span>

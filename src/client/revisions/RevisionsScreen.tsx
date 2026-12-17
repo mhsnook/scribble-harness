@@ -8,7 +8,7 @@ import { Skeleton } from '../components/Skeleton'
 import { TitleBar } from '../components/TitleBar'
 import { Composer } from './Composer'
 import { AuthorLine } from './NamePrompt'
-import { versionNumbers, versionsOf } from './numbering'
+import { versionName, versionNumbers, versionsOf } from './numbering'
 import { RevisionList } from './RevisionList'
 import { StartRevision } from './StartRevision'
 import {
@@ -169,7 +169,7 @@ function DraftState({
 	if (changed.state === 'failed')
 		return <p className="text-12 text-muted">{changed.failure}</p>
 
-	const name = `Version ${numbers.get(newest) ?? ''}`.trim()
+	const name = versionName(numbers, newest)
 
 	return (
 		<p className="text-12 text-muted">

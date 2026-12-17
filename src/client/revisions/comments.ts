@@ -3,6 +3,46 @@ import { type Comment, cannotResolve } from '../../shared/revision'
 import type { RevisionsRpc } from '../../shared/revisions-rpc'
 import { anchorLabel, type AnchorNaming } from '../notes/anchors'
 
+/** The words for each type of Comment, in one place so the composer, the card
+ * and its controls agree. */
+export const commentWords: Record<
+	Comment['type'],
+	{
+		/** "Comment", "Source request". */
+		kind: string
+		/** The composer's label, for the paragraph it points at. */
+		label: (place: string) => string
+		placeholder: string
+		send: string
+		sendFailure: string
+		/** The quiet control that closes it, and its pending form. */
+		close: string
+		closing: string
+		closeFailure: string
+	}
+> = {
+	comment: {
+		kind: 'Comment',
+		label: (place) => `Comment on ${place}`,
+		placeholder: 'Comment',
+		send: 'comment',
+		sendFailure: 'The Comment was not sent.',
+		close: 'resolve',
+		closing: 'resolving…',
+		closeFailure: 'The Comment was not resolved.',
+	},
+	source_request: {
+		kind: 'Source request',
+		label: (place) => `What should support ${place}`,
+		placeholder: 'Which claim needs a source, and why',
+		send: 'ask',
+		sendFailure: 'The Source request was not sent.',
+		close: 'withdraw',
+		closing: 'withdrawing…',
+		closeFailure: 'The Source request was not withdrawn.',
+	},
+}
+
 /** The writes a Comment's card makes, bound to one Revision. Each answers once
  * the Article Agent does, so the card can show it pending and say why it failed. */
 export type CommentActions = {

@@ -28,7 +28,7 @@ import { TitleBar } from '../components/TitleBar'
 import type { DraftStore } from '../lib/article'
 import { useMounted } from '../lib/useMounted'
 import { AcceptBox, type RulingActions } from './AcceptBox'
-import { commentActions, commentPlace, redlineNaming } from './comments'
+import { commentActions, commentPlace, commentWords, redlineNaming } from './comments'
 import { CommentThread } from './CommentThread'
 import { Composer } from './Composer'
 import { Conversation, ConversationComposer } from './Conversation'
@@ -286,30 +286,18 @@ function Opened({
 						card: (
 							<div className="rounded-lg border border-ink/40 bg-surface p-2.5">
 								<p className="label-meta mb-1.5">
-									{`${composing.type === 'source_request' ? 'Source request' : 'Comment'} · ${place(composing.blockId)}`}
+									{`${commentWords[composing.type].kind} · ${place(composing.blockId)}`}
 								</p>
 								<Composer
-									failure={
-										composing.type === 'source_request'
-											? 'The Source request was not sent.'
-											: 'The Comment was not sent.'
-									}
-									label={
-										composing.type === 'source_request'
-											? `What should support ${place(composing.blockId)}`
-											: `Comment on ${place(composing.blockId)}`
-									}
+									failure={commentWords[composing.type].sendFailure}
+									label={commentWords[composing.type].label(place(composing.blockId))}
 									onCancel={() => setComposing(null)}
 									onSend={async (body, author) => {
 										await addComment(composing.type, composing.blockId, body, author)
 										setComposing(null)
 									}}
-									placeholder={
-										composing.type === 'source_request'
-											? 'Which claim needs a source, and why'
-											: 'Comment'
-									}
-									send={composing.type === 'source_request' ? 'ask' : 'comment'}
+									placeholder={commentWords[composing.type].placeholder}
+									send={commentWords[composing.type].send}
 								/>
 							</div>
 						),

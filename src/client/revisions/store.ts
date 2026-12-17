@@ -1,0 +1,120 @@
+import { createContext, useContext, useEffect, useState } from 'react'
+
+import type { Reference } from '../../shared/plan/schema'
+import type { Comment, Revision, Version } from '../../shared/revision'
+import type { RevisionsRpc } from '../../shared/revisions-rpc'
+import type { Snapshot } from '../../shared/version'
+import { failureText } from '../lib/failure'
+
+/**
+ * The seam the Versions and Revisions screens arrive through —
+ * `docs/revisions.md`. The lists are live reads of the synced rows; `actions`
+ * are the Article Agent's calls, and each rejects with the sentence to show.
+ *
+ * Every list is null until it has been read, so a screen can tell "not read
+ * yet" from "none".
+ */
+export type RevisionsStore = {
+	versions: Version[] | null
+	revisions: Revision[] | null
+	comments: Comment[] | null
+	/** The Plan's References now: what a Source request is answered from. */
+	references: Reference[] | null
+	/** The Draft as it stands, as a snapshot, for the Redline against the Draft.
+	 * The Draft's Blocks and the Plan already reach the client, so this reads
+	 * those rather than calling the Article Agent. */
+	readDraft(): Promise<Snapshot>
+	actions: RevisionsRpc
+}
+
+const RevisionsContext = createContext<RevisionsStore | null>(null)
+
+export const RevisionsProvider = RevisionsContext.Provider
+
+export function useRevisions(): RevisionsStore {
+	const store = useContext(RevisionsContext)
+	if (store === null) {
+		throw new Error('A Revisions screen needs a RevisionsProvider above it.')
+	}
+
+	return store
+}
+
+/** What an async read holds: nothing yet, the value, or why it failed. */
+export type Read<T> =
+	| { state: 'reading' }
+	| { state: 'read'; value: T }
+	| { state: 'failed'; failure: string }
+
+/**
+ * Snapshots by oid, one cache per set of actions. A Version never changes once
+ * saved, so a snapshot read once is good for as long as the screen is open.
+ */
+const snapshotCache = new WeakMap<RevisionsRpc, Map<string, Promise<Snapshot>>>()
+
+export function readSnapshot(actions: RevisionsRpc, oid: string): Promise<Snapshot> {
+	const cache = snapshotCache.get(actions) ?? new Map<string, Promise<Snapshot>>()
+	snapshotCache.set(actions, cache)
+
+	const held = cache.get(oid)
+	if (held !== undefined) return held
+
+	const read = actions.readVersion(oid)
+	cache.set(oid, read)
+	// A failed read is forgotten, so opening the Version again tries again.
+	read.catch(() => cache.delete(oid))
+
+	return read
+}
+
+/**
+ * Reads an async value, again whenever `key` changes. Null `key` reads nothing
+ * and stays `reading`. The read is keyed rather than tracked by identity,
+ * because the callers build `read` inline on every render.
+ */
+export function useRead<T>(
+	key: string | null,
+	read: () => Promise<T>,
+	what: string,
+): Read<T> {
+	const [held, setHeld] = useState<{ key: string; read: Read<T> } | null>(null)
+
+	useEffect(() => {
+		if (key === null) return
+
+		let live = true
+		read().then(
+			(value) => {
+				if (live) setHeld({ key, read: { state: 'read', value } })
+			},
+			(error: unknown) => {
+				if (live) {
+					setHeld({
+						key,
+						read: { state: 'failed', failure: failureText(what, error) ?? what },
+					})
+				}
+			},
+		)
+
+		return () => {
+			live = false
+		}
+		// `read` and `what` change identity every render and say nothing new; the
+		// key is what names the value.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [key])
+
+	return held === null || held.key !== key ? { state: 'reading' } : held.read
+}
+
+/** One Version's snapshot, or null `oid` for none. */
+export function useSnapshot(oid: string | null): Read<Snapshot> {
+	const { actions } = useRevisions()
+
+	return useRead(
+		oid,
+		() => readSnapshot(actions, oid ?? ''),
+		'This Version did not open.',
+	)
+}

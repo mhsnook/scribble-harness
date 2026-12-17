@@ -1,0 +1,81 @@
+import { Frame } from '../../../src/client/components/Frame'
+import { BackLink } from '../../../src/client/components/TitleBar'
+import { revisionsLink } from '../../../src/client/revisions/links'
+import {
+	type RevisionView,
+	RevisionScreen,
+} from '../../../src/client/revisions/RevisionScreen'
+import { ARTICLE_TITLE } from '../../mock/content'
+import { MockRevisions } from '../../mock/MockRevisions'
+import type { MemoryRevisionsOptions } from '../../mock/revisions'
+
+/**
+ * 7(f)–(l) — one Revision, in each state worth seeing. The views open on what
+ * the state asks for: writing while it is being written, the Redline after.
+ */
+
+function RevisionWindow({
+	revisionId,
+	views,
+	options,
+}: {
+	revisionId: string
+	views?: RevisionView[]
+	options?: MemoryRevisionsOptions
+}) {
+	return (
+		<MockRevisions options={options}>
+			<Frame className="rounded-none" width="100%">
+				<RevisionScreen
+					articleTitle={ARTICLE_TITLE}
+					back={<BackLink {...revisionsLink('cities')}>Versions and Revisions</BackLink>}
+					bodyClassName="h-[47rem]"
+					revisionId={revisionId}
+					views={views}
+				/>
+			</Frame>
+		</MockRevisions>
+	)
+}
+
+/** 7(f) Being written: the Revision's copy of the Draft beside the conversation. */
+export function RevisionDraftingScreen() {
+	return <RevisionWindow revisionId="rev-starts" />
+}
+
+/** 7(g) Submitted, with Comments in the margin and an open Source request. */
+export function RevisionSubmittedScreen() {
+	return <RevisionWindow revisionId="rev-figures" />
+}
+
+/** 7(h) Submitted against an older Version, so Accepting meets two Conflicts. */
+export function RevisionConflictsScreen() {
+	return <RevisionWindow revisionId="rev-hearing" />
+}
+
+/** 7(i) Accepted, which is final. */
+export function RevisionAcceptedScreen() {
+	return <RevisionWindow revisionId="rev-officer" />
+}
+
+/** 7(j) Declined, and readable. */
+export function RevisionDeclinedScreen() {
+	return <RevisionWindow revisionId="rev-cut" />
+}
+
+/** 7(k) One added paragraph in twelve, so the rest fold away. */
+export function RedlineFoldsScreen() {
+	return <RevisionWindow revisionId="rev-starts" views={['redline', 'conversation']} />
+}
+
+/** 7(l) A failed write, shown where the person was acting. */
+export function RevisionRefusedScreen() {
+	return (
+		<RevisionWindow
+			options={{
+				refuse: { addComment: 'The Article is offline. Try again in a moment.' },
+			}}
+			revisionId="rev-figures"
+		/>
+	)
+}

@@ -2,6 +2,7 @@ import type { Editor } from '@tiptap/react'
 import { useLayoutEffect, useRef, useState } from 'react'
 
 import { cx } from '../lib/cx'
+import { samePlaces, stackCards } from '../lib/margin'
 import type { NoteActions } from '../notes/actions'
 import { NoteControls } from '../notes/NoteCard'
 import type { AnchoredNote } from '../notes/useMarginNotes'
@@ -30,9 +31,6 @@ export interface MarginNotesProps {
 	className?: string
 }
 
-/** Between two cards that would otherwise overlap. */
-const GAP = 8
-
 export function MarginNotes({ notes, editor, actions, className }: MarginNotesProps) {
 	const cards = useRef(new Map<string, HTMLElement>())
 	const [tops, setTops] = useState<ReadonlyMap<string, number>>(new Map())
@@ -51,7 +49,7 @@ export function MarginNotes({ notes, editor, actions, className }: MarginNotesPr
 			// keystroke.
 			const next = stack(notes, surface, cards.current)
 
-			setTops((held) => (same(held, next) ? held : next))
+			setTops((held) => (samePlaces(held, next) ? held : next))
 		}
 
 		// One measure per frame however many changes land in it. Each one forces
@@ -111,25 +109,7 @@ export function MarginNotes({ notes, editor, actions, className }: MarginNotesPr
 	)
 }
 
-function same(
-	held: ReadonlyMap<string, number>,
-	next: ReadonlyMap<string, number>,
-): boolean {
-	if (held.size !== next.size) return false
-
-	for (const [id, top] of next) if (held.get(id) !== top) return false
-
-	return true
-}
-
-/**
- * Where each card goes: beside its paragraph, pushed down past the card above
- * it rather than drawn over it.
- *
- * Read in document order rather than in the order the Guide wrote the Notes, so
- * the push-down is always downwards. Two Notes on one paragraph then read
- * top-to-bottom in the order they were written.
- */
+/** Where each card goes, measured off the Blocks its Notes name. */
 function stack(
 	notes: readonly AnchoredNote[],
 	surface: HTMLElement,
@@ -137,31 +117,11 @@ function stack(
 ): Map<string, number> {
 	const at = blockTops(surface, new Set(notes.flatMap((note) => note.anchor.blockIds)))
 
-	const placed = notes
-		.map((note) => ({ note, top: wanted(note, at) }))
-		.filter((one): one is { note: AnchoredNote; top: number } => one.top !== null)
-		.sort((a, b) => a.top - b.top)
-
-	const tops = new Map<string, number>()
-	let floor = 0
-
-	for (const { note, top } of placed) {
-		const put = Math.max(top, floor)
-		tops.set(note.id, put)
-		floor = put + (cards.get(note.id)?.offsetHeight ?? 0) + GAP
-	}
-
-	return tops
-}
-
-/** The top of a Note's first anchored Block, or null when the Draft no longer
- * carries any of them. */
-function wanted(note: AnchoredNote, at: ReadonlyMap<string, number>): number | null {
-	const found = note.anchor.blockIds
-		.map((id) => at.get(id))
-		.filter((top): top is number => top !== undefined)
-
-	return found.length === 0 ? null : Math.min(...found)
+	return stackCards(
+		notes.map((note) => ({ id: note.id, blockIds: note.anchor.blockIds })),
+		at,
+		(id) => cards.get(id)?.offsetHeight ?? 0,
+	)
 }
 
 const ID_ATTR = `data-${BLOCK_ID_ATTR}`

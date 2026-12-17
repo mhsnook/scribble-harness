@@ -158,9 +158,10 @@ is newer and the merged text stays in the merge Version. The Draft then differs 
 newest Version, which the Versions list says.
 
 Step 4 reads and writes the `block` table in one transaction, with no `await` between, and
-writes only the Blocks that changed. A kept Block keeps its `ord`, and an added or moved
-one takes an `ord` between its neighbours', so a Draft Panel open in another tab saves a
-paragraph back into its place. Its next save still writes the paragraphs the writer touched
+writes only the Blocks that changed. The longest run of Blocks still in their old order
+keeps its `ord` values, and every added or moved Block takes an `ord` between its
+neighbours', so moving one paragraph renumbers that paragraph alone. A Draft Panel open in
+another tab then saves a paragraph back into its place. Its next save still writes the paragraphs the writer touched
 there over the merged ones, because the Draft is last-write-wins per Block. Syncing the
 Draft as a collection removes that.
 

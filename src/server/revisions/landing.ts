@@ -28,27 +28,23 @@ export type DraftDelta = { upserts: BlockRow[]; removed: string[] }
 
 /**
  * The writes that turn the `block` rows `live` into `target`. A row whose content
- * and place are unchanged is left alone, and a kept Block keeps its `ord`, so that
- * an open Draft Panel, which saves a Block under the `ord` it last read, still saves
- * it into its place. An added or moved Block takes an `ord` between its neighbours'.
+ * and place are unchanged is left alone. The longest run of kept Blocks still in
+ * their old order keeps its ords, so that an open Draft Panel, which saves a Block
+ * under the `ord` it last read, still saves it into its place. Every other Block
+ * takes an `ord` between its neighbours'.
  */
 export function draftDelta(live: readonly BlockRow[], target: Snapshot): DraftDelta {
 	const held = new Map(live.map((row) => [row.id, row]))
+	const stays = longestKeptRun(target.order, held)
 	const rows: BlockRow[] = []
 	let lastOrd = 0
 
 	target.order.forEach((id, index) => {
-		const keptOrd = held.get(id)?.ord
-		// A kept ord survives only while it still sorts after the row before it, so
-		// a Block that moved is renumbered and its neighbours are not.
-		let ord = keptOrd !== undefined && keptOrd > lastOrd ? keptOrd : null
+		let ord = stays.has(id) ? held.get(id)!.ord : null
 
 		if (ord === null) {
-			const nextOrd = target.order
-				.slice(index + 1)
-				.map((later) => held.get(later)?.ord)
-				.find((value) => value !== undefined && value > lastOrd)
-			ord = nextOrd === undefined ? lastOrd + 1 : (lastOrd + nextOrd) / 2
+			const nextId = target.order.slice(index + 1).find((later) => stays.has(later))
+			ord = nextId === undefined ? lastOrd + 1 : (lastOrd + held.get(nextId)!.ord) / 2
 		}
 
 		rows.push({ id, ord, json: target.blocks[id]! })
@@ -69,4 +65,38 @@ export function draftDelta(live: readonly BlockRow[], target: Snapshot): DraftDe
 		}),
 		removed: live.map((row) => row.id).filter((id) => !Object.hasOwn(target.blocks, id)),
 	}
+}
+
+/**
+ * The ids of the longest run of `order` whose held ords increase, so that moving one
+ * Block renumbers that Block and not the ones it passed. Only positive ords count,
+ * because a renumbered Block takes an ord above 0.
+ */
+function longestKeptRun(
+	order: readonly string[],
+	held: ReadonlyMap<string, BlockRow>,
+): Set<string> {
+	const kept = order.filter((id) => (held.get(id)?.ord ?? 0) > 0)
+	const ordOf = (id: string) => held.get(id)!.ord
+	// `length[i]` is the longest run ending at `kept[i]`, and `previous[i]` the index
+	// before it in that run.
+	const length: number[] = []
+	const previous: number[] = []
+	let best = -1
+
+	kept.forEach((id, i) => {
+		length[i] = 1
+		previous[i] = -1
+		for (let j = 0; j < i; j++) {
+			if (ordOf(kept[j]!) < ordOf(id) && length[j]! + 1 > length[i]!) {
+				length[i] = length[j]! + 1
+				previous[i] = j
+			}
+		}
+		if (best === -1 || length[i]! > length[best]!) best = i
+	})
+
+	const run = new Set<string>()
+	for (let i = best; i !== -1; i = previous[i]!) run.add(kept[i]!)
+	return run
 }

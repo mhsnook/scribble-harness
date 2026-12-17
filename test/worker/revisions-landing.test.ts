@@ -221,6 +221,31 @@ describe('draftDelta', () => {
 		])
 	})
 
+	it('moves a Block to the top without renumbering the Blocks it passed', () => {
+		const four = [...live, paragraph('d', 4, 'D.')]
+		const target = snapshotFromBlocks(
+			[four[3]!, ...four.slice(0, 3)].map((row, index) => ({ ...row, ord: index })),
+			[],
+		)
+
+		const delta = draftDelta(four, target)
+
+		expect(delta.upserts.map((row) => [row.id, row.ord])).toEqual([['d', 0.5]])
+		expect(delta.removed).toEqual([])
+	})
+
+	it('keeps the longest run in order when Blocks swap places', () => {
+		const target = snapshotFromBlocks(
+			[live[0]!, live[2]!, live[1]!].map((row, index) => ({ ...row, ord: index })),
+			[],
+		)
+
+		const delta = draftDelta(live, target)
+
+		// `a` and one of `b` or `c` keep their ords; only the other moves.
+		expect(delta.upserts).toHaveLength(1)
+	})
+
 	it('renumbers every row once a gap can take no more midpoints', () => {
 		const tight = [paragraph('a', 1, 'A.'), paragraph('b', 1 + Number.EPSILON, 'B.')]
 		const target = snapshotFromBlocks(

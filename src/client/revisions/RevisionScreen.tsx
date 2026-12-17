@@ -214,7 +214,9 @@ function Opened({
 	const refused = cannotComment(revision)
 	const onThread = commentActions(actions, revision.id)
 
-	const draftStore = revisionDraftStore(store, revision.id)
+	// Held for the life of the screen, because `useDraft` reads its Blocks once
+	// per store, and the route mounts a fresh screen for each Revision.
+	const [draftStore] = useState(() => revisionDraftStore(store, revision.id))
 
 	const ruling: RulingActions = {
 		submit: async () => {
@@ -435,18 +437,9 @@ function Opened({
 	)
 }
 
-/** The Revision's copy of the Draft, as the Draft Panel's store. One per
- * Revision and per seam, because `useDraft` reads its Blocks once per store. */
-const draftStores = new WeakMap<RevisionsStore['actions'], Map<string, DraftStore>>()
-
+/** The Revision's copy of the Draft, as the Draft Panel's store. */
 function revisionDraftStore(store: RevisionsStore, revisionId: string): DraftStore {
-	const held = draftStores.get(store.actions) ?? new Map<string, DraftStore>()
-	draftStores.set(store.actions, held)
-
-	const found = held.get(revisionId)
-	if (found !== undefined) return found
-
-	const made: DraftStore = {
+	return {
 		listBlocks: () => store.actions.listRevisionBlocks(revisionId),
 		// No Accept is ever written into a Revision's copy of the Draft.
 		openDraft: async () => ({
@@ -455,9 +448,6 @@ function revisionDraftStore(store: RevisionsStore, revisionId: string): DraftSto
 		}),
 		saveBlocks: (change) => store.actions.saveRevisionBlocks(revisionId, change),
 	}
-	held.set(revisionId, made)
-
-	return made
 }
 
 function RevisionHeader({

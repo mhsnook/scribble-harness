@@ -13,7 +13,9 @@ what is designed and absent.
 1. The writer saves a **Version** of the Draft. A Version is the Draft's Blocks and the
    Plan's References as they stood at that moment, with a one-line message.
 2. Someone starts a **Revision** from the newest Version. A Revision has its own copy of
-   the Draft, so writing in it changes nothing the Draft Panel shows.
+   the Draft, so writing in it changes nothing the Draft Panel shows. Starting one saves a
+   Version of the Draft first if the Draft has none, or has changed since its newest one,
+   because a Revision needs a Version to start from.
 3. The author writes in the Revision and saves Versions of it as they go.
 4. The author submits the Revision. The Team reads its **Redline** — what it changes,
    paragraph by paragraph — and leaves **Comments** beside the paragraphs.
@@ -86,6 +88,10 @@ Draft now, and the Revision's newest Version. It runs per Block.
   is a **conflict**. The person Accepting picks a side for each one.
 - A Block added in the Revision lands after the nearest Block before it that the Draft
   still holds.
+- If one side reordered the Blocks both hold, the merged order follows that side, and the
+  other side's added Blocks land by the rule above. If both reordered them, the merged
+  order follows the Draft. This is a limit and not a Conflict: nothing asks the person
+  Accepting which order they meant.
 
 The merge is a pure function too. It answers with the merged snapshot or the list of
 conflicts, and takes the picks as an argument on the second call.
@@ -123,7 +129,13 @@ so writing one changes no Block and needs no new mark in the editor's schema.
 A **Source request** is a Comment of type `source_request`. It holds the Revision open:
 Accepting is refused while one is unresolved. The author answers it by naming a Reference
 from the Plan, which resolves it and keeps the Reference id on the row. The person who asked
-may also withdraw it.
+may also withdraw it, which resolves it with no Reference.
+
+A reply is a Comment that names the Comment it answers. Replies go one level deep, and a
+reply is resolved with the Comment it answers, never by itself.
+
+Comments are refused on an Accepted Revision and taken in every other state, so the Team
+can still say why a Revision was Declined.
 
 ## Who wrote it
 
@@ -137,7 +149,9 @@ may read and write everything, so the name says who to ask and guards nothing.
 A Revision is `drafting`, `submitted`, `accepted`, or `declined`.
 
 - `drafting` to `submitted`: the author submits. It needs at least one Version.
-- `submitted` to `drafting`: the author withdraws it to keep writing.
+- `submitted` to `drafting`: the author withdraws it to keep writing. A Revision takes
+  writing and new Versions while it is `drafting` and at no other time, so that the Redline
+  the Team is reading does not move under them.
 - `submitted` to `accepted`: the steps above.
 - `drafting` or `submitted` to `declined`. A Declined Revision restores to `drafting`.
 

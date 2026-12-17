@@ -206,15 +206,35 @@ An Accepted Revision is final. Its Versions stay in the repo and its Redline sta
 
 ## The screens
 
-Two routes under the Article, reached from the Article bar:
+Two routes under the Article, reached by the "Versions and Revisions" link on the Article
+bar. `/a/:articleId` is a layout that holds the Article's one socket and its Plan, and the
+Article screen is its index, so moving between the three screens opens no second
+connection.
 
 - `/a/:articleId/revisions` lists the Draft's Versions and the Article's Revisions, saves a
-  Version of the Draft, and starts a Revision.
-- `/a/:articleId/revisions/:revisionId` is one Revision. It holds three views: writing, the
-  Redline with its Comments, and the conversation — the description, the Versions saved,
-  the Comments in order, and the box that Accepts or Declines.
+  Version of the Draft, and starts a Revision. Any two Versions open as a Redline, and one
+  opens read-only. `?picked=` holds the one or two Versions picked, so a Redline between
+  two Versions has a link.
+- `/a/:articleId/revisions/:revisionId` is one Revision. It holds three views: writing,
+  the Redline with its Comments, and the conversation — the description, the Versions
+  saved, the Comments in order, and the box that Accepts or Declines. `?views=` holds the
+  views open. Without it, a Revision being written opens on writing and the conversation,
+  and any other opens on the Redline and the conversation. Submitting, withdrawing and
+  restoring move the views to match.
 
-A Version of the Draft opens read-only, and any two Versions open as a Redline.
+The screens read the `version`, `revision` and `comment` collections live, the References
+from the Plan, and write through the Article Agent's RPC. A write the server refuses shows
+the server's sentence in place.
+
+Submit waits for the writing view's last change to save, and says so, because the
+Revision's newest Version must hold what was typed.
+
+A Draft Panel open while a Revision is Accepted hears the merge's `version` row. It then
+stops saving and stops taking typing, and a Notice offers to read the Draft again. The
+Panel stops because its next save would write the paragraphs typed there over the merged
+ones. Typing that had not saved when the merge landed is not in the Draft, and reading
+again drops it. The Notice says so when there is any, and the text stays selectable so
+the writer can copy it first.
 
 ## Not built
 
@@ -227,3 +247,8 @@ A Version of the Draft opens read-only, and any two Versions open as a Redline.
 - **References that change with a Revision.** See Accepting.
 - **Bringing the Draft's newer changes into a Revision.** A conflict is settled at Accept
   time, by picking a side.
+- **A Revision's full history on its timeline.** The conversation shows when the Revision
+  was started, its Versions, when it was submitted, and how it was ruled on, from the
+  timestamps the `revision` row keeps. A row keeps only the newest of each, so a Revision
+  withdrawn and submitted again, or Declined and restored, shows its latest submit and
+  ruling and not the ones before.

@@ -143,6 +143,7 @@ Access gate, and requiring the header would make the app unrunnable in developme
 | `src/client/articles/`        | The Articles Area: the index over HTTP, the list, and the Board View  |
 | `src/client/article/`         | One Article screen: its four Panels, its rail, and its title copy     |
 | `src/client/plan/`            | The Plan Panel: its op builders, its writer, and its fields           |
+| `src/client/revisions/`       | The Versions and Revisions screens, their store, and the Redline      |
 | `src/client/styles/theme.css` | The Tailwind v4 `@theme` tokens                                       |
 | `src/server/`                 | The Hono Worker entry and the `ArticleAgent` Durable Object           |
 | `src/server/llm/`             | The model boundary, the Chat turn's prompt pack, and the tools        |

@@ -1,25 +1,50 @@
 import { useAgent } from 'agents/react'
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import {
+	createContext,
+	useContext,
+	useEffect,
+	useEffectEvent,
+	useRef,
+	useState,
+} from 'react'
 
 import type { BlockRow, DraftChange, DraftSaved } from '../../shared/draft'
 import type { Note, NoteRuling } from '../../shared/note'
 import type { Offer, Ruling } from '../../shared/offer'
 import type { Plan } from '../../shared/plan'
 import type { ReviewRequest, Round } from '../../shared/review'
+import type { Comment, Revision, Version } from '../../shared/revision'
+import type { AcceptPreview, RevisionsRpc } from '../../shared/revisions-rpc'
+import type { Snapshot } from '../../shared/version'
 import { usePlanChannel } from '../plan/usePlan'
 import type { Article, DraftStore, NoteStore, OfferStore } from './article'
 import { parseFrame } from './frames'
 import { articleSync, retainArticleSync } from './sync'
 
 /**
- * Opens one Article Agent and hands out the three things that ride its one
- * multiplexed socket: the Plan channel, an Offer store over `@callable` RPC, and
+ * Opens one Article Agent and hands out the things that ride its one
+ * multiplexed socket: the Plan channel, the stores over `@callable` RPC, and
  * the client itself for `useAgentChat` — architecture.md §4.4. It rides one
  * socket because a second one would mean a second Plan writer, which
  * architecture.md §3 rule 1 forbids.
  */
 
 export type ArticleSocket = ReturnType<typeof useAgent<Plan>>
+
+const ArticleSocketContext = createContext<ArticleSocket | null>(null)
+
+/** The socket, for the screens under the Article route that hand it to
+ * `useAgentChat`. The route opens it once for all of them. */
+export const ArticleSocketProvider = ArticleSocketContext.Provider
+
+export function useArticleSocket(): ArticleSocket {
+	const socket = useContext(ArticleSocketContext)
+	if (socket === null) {
+		throw new Error('An Article screen needs an ArticleSocketProvider above it.')
+	}
+
+	return socket
+}
 
 export type ArticleConnection = {
 	article: Article
@@ -93,6 +118,33 @@ export function useArticleAgent(articleId: string): ArticleConnection {
 		restoreNote: (id: string) => call<Note>('restoreNote', [id]),
 	}))
 
+	const [revisions] = useState<RevisionsRpc>(() => ({
+		saveVersion: (request) => call<Version>('saveVersion', [request]),
+		readVersion: (oid) => call<Snapshot>('readVersion', [oid]),
+		readDraft: () => call<Snapshot>('readDraft'),
+		startRevision: (request) => call<Revision>('startRevision', [request]),
+		editRevision: (id, request) => call<Revision>('editRevision', [id, request]),
+		listRevisionBlocks: (revisionId) =>
+			call<BlockRow[]>('listRevisionBlocks', [revisionId]),
+		// The Draft's timeout, for the reason `saveBlocks` gives.
+		saveRevisionBlocks: (revisionId, change) =>
+			call<DraftSaved>('saveRevisionBlocks', [revisionId, change], SAVE_TIMEOUT),
+		saveRevisionVersion: (revisionId, request) =>
+			call<Version>('saveRevisionVersion', [revisionId, request]),
+		submitRevision: (id) => call<Revision>('submitRevision', [id]),
+		withdrawRevision: (id) => call<Revision>('withdrawRevision', [id]),
+		declineRevision: (id, request) => call<Revision>('declineRevision', [id, request]),
+		restoreRevision: (id) => call<Revision>('restoreRevision', [id]),
+		previewAccept: (id) => call<AcceptPreview>('previewAccept', [id]),
+		acceptRevision: (id, request) => call<Revision>('acceptRevision', [id, request]),
+		addComment: (revisionId, request) =>
+			call<Comment>('addComment', [revisionId, request]),
+		resolveComment: (id, request) => call<Comment>('resolveComment', [id, request]),
+		reopenComment: (id) => call<Comment>('reopenComment', [id]),
+		answerSourceRequest: (id, request) =>
+			call<Comment>('answerSourceRequest', [id, request]),
+	}))
+
 	// The party-db socket, cached per Article in `lib/sync.ts` — a lookup, not
 	// a connect, so it is safe in render.
 	const sync = articleSync(articleId)
@@ -100,7 +152,7 @@ export function useArticleAgent(articleId: string): ArticleConnection {
 	useEffect(() => retainArticleSync(articleId), [articleId])
 
 	return {
-		article: { offers, draft, notes, sync, plan: channel.connection },
+		article: { offers, draft, notes, revisions, sync, plan: channel.connection },
 		agent,
 	}
 }

@@ -4,6 +4,7 @@ import type { BlockRow, DraftChange, DraftSaved } from '../../shared/draft'
 import type { Note, NoteRuling } from '../../shared/note'
 import type { Offer, Ruling } from '../../shared/offer'
 import type { ReviewRequest, Round } from '../../shared/review'
+import type { RevisionsRpc } from '../../shared/revisions-rpc'
 import type { PlanConnection } from '../plan/usePlan'
 import type { ArticleSync } from './sync'
 
@@ -43,6 +44,9 @@ export type Article = {
 	offers: OfferStore
 	draft: DraftStore
 	notes: NoteStore
+	/** Versions, Revisions and Comments — `docs/revisions.md`. Reads of their rows
+	 * come through `sync`. */
+	revisions: RevisionsRpc
 	/** The party-db collections this Article syncs — live queries read these. */
 	sync: ArticleSync
 	plan: PlanConnection

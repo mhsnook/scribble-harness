@@ -29,6 +29,8 @@ import {
 } from '../../src/shared/offer'
 import { emptyPlan, type Plan, type Refusal } from '../../src/shared/plan'
 import type { ReviewRequest, Round } from '../../src/shared/review'
+import type { CommentRow, RevisionRow, VersionRow } from '../../src/shared/revision-sync'
+import type { RevisionsRpc } from '../../src/shared/revisions-rpc'
 import {
 	fromNote,
 	fromOffer,
@@ -140,6 +142,13 @@ function memoryCollection<Row extends { id: string }>(seed: Row[]) {
 	)
 }
 
+/** Every Revisions call refused, for the stories that hold no Revisions: the
+ * Revisions screens have their own memory, `MockRevisions`. */
+const noRevisions = new Proxy(
+	{},
+	{ get: () => () => Promise.reject(new Error('This story holds no Revisions.')) },
+) as RevisionsRpc
+
 /**
  * One Article seam held in memory: real collections behind the real live
  * queries, plus the stores running the real ruling rules — the same two halves
@@ -158,8 +167,10 @@ export function memoryArticle(
 		answer?: { passages: Round['passages']; notes: readonly Note[] }
 		/** How long a Review takes to come back. */
 		takes?: number
+		/** `version` rows, for the Draft Panel to hear an Accept through. */
+		versions?: readonly VersionRow[]
 	} = {},
-): Pick<Article, 'notes' | 'offers' | 'sync'> {
+): Pick<Article, 'notes' | 'offers' | 'revisions' | 'sync'> {
 	let noteSeq = 0
 	const note = memoryCollection<NoteRow>(
 		(options.notes ?? []).map((one) => fromNote(one, ++noteSeq)),
@@ -283,5 +294,19 @@ export function memoryArticle(
 		},
 	}
 
-	return { notes, offers, sync: { note, round, offer } }
+	const version = createCollection(
+		localOnlyCollectionOptions({
+			getKey: (row: VersionRow) => row.oid,
+			initialData: [...(options.versions ?? [])],
+		}),
+	)
+	const revision = memoryCollection<RevisionRow>([])
+	const comment = memoryCollection<CommentRow>([])
+
+	return {
+		notes,
+		offers,
+		revisions: noRevisions,
+		sync: { note, round, offer, version, revision, comment } as Article['sync'],
+	}
 }

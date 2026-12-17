@@ -1,8 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { displayTitle } from '../../shared/article'
 import { editArticle } from '../articles/api'
-import { keepArticle } from '../articles/useArticles'
+import { keepArticle, useArticleEntry } from '../articles/useArticles'
+import { useArticle } from '../lib/article'
 import { failureText } from '../lib/failure'
 import { setTitle } from '../plan/edits'
 import type { PlanConnection } from '../plan/usePlan'
@@ -93,4 +95,16 @@ export function useTitleCopy(articleId: string, title: string | null): string | 
 	}, [write])
 
 	return failure
+}
+
+/**
+ * The Article's title as a screen under the Article shows it: the Plan's once
+ * the socket answers, the index row's until then, and null while neither has.
+ */
+export function useArticleTitle(articleId: string): string | null {
+	const { plan } = useArticle().plan
+	const entry = useArticleEntry(articleId)
+	const title = plan?.title ?? entry?.title ?? null
+
+	return title === null ? null : displayTitle(title)
 }

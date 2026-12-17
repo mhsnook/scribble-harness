@@ -71,7 +71,9 @@ The Article Agent caches each Version's files in its SQLite, keyed by commit oid
 reading a Version from Artifacts costs one binding call per file, which measured 3–4 s for 150 files on the local simulator. A
 commit never changes, so the cache cannot go stale; Artifacts stays the source of truth, and
 a missing entry is read from there again. A Durable Object refuses a row over 2 MB, so a
-large Version is stored in parts.
+large Version is stored in parts. The cache holds each Version whole, so it grows with the
+number of Versions times the size of the Article. Keying it by blob hash would share the
+paragraphs a Version did not change and would need no parts.
 
 ## What a Version holds
 

@@ -93,7 +93,7 @@ Recorded in [ADR 0001](./adr/0001-phase-1-storage-shape.md).
    Rounds and Offers are published as collections instead, so reads are live queries and the
    Guide's writes go through `commit()` — see [`sync.md`](./sync.md). Versions, Revisions
    and Comments are collections too. Rulings still go over RPC, per rule 2. The Draft is the
-   table left; [`draft.md`](./draft.md) says why it can wait.
+   table left; [`draft.md`](./draft.md) says what stands in for the sync until it moves.
 5. The client is the Draft's only writer, with one exception: the Article Agent writes the
    merged Blocks into the `block` table when a Revision is Accepted, because the merge reads
    two Versions in git and the Draft as it stands, and only the Article Agent holds all
@@ -169,10 +169,14 @@ goes first, so a failed copy leaves a stale row that the next rename corrects. S
 ### 4.7 `src/shared` holds the code both sides import
 
 `src/client`, `src/server`, and `src/shared` are the three source roots. `src/shared` holds
-the Plan schema, the Proposal ops, the applier, and the collection schemas in `sync.ts`.
+the Plan schema, the Proposal ops, the applier, and the collection schemas in `sync.ts`. It
+also holds what a Version is and how two Versions compare and merge (`version/`), and the
+guards that say when a Revision or a Comment can move (`revision.ts`).
 Nothing there may touch a Worker binding or React, so both sides can import it. That is what
 lets the Article Agent validate a Plan against the same file the client used, and lets the
-client refuse a Proposal at the edge where it has a reason to show.
+client refuse a Proposal at the edge where it has a reason to show. For the same reason the
+Redline a reader sees and the merge the Article Agent pushes come from one file each, and a
+button is disabled with the sentence the server would refuse with.
 
 ### 4.8 Cloudflare Access gates the edge; identity arrives at 1b
 

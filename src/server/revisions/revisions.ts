@@ -1,7 +1,6 @@
 import type { SequencedBatch, WriteBatch } from 'party-db'
 
 import {
-	type BlockJson,
 	type BlockRow,
 	checkChangeSize,
 	type DraftChange,
@@ -64,6 +63,7 @@ import {
 	snapshotToBlocks,
 	snapshotToFiles,
 } from '../../shared/version'
+import { type BlockDbRow, putDraftBlock, readDraftBlocks, toBlock } from '../blocks'
 import { StaleHeadError, type StoredCommit, type VersionStore } from '../versions/store'
 import { draftDelta, landedDraft } from './landing'
 import { cachedFiles, cacheFiles } from './version-cache'
@@ -86,8 +86,6 @@ const STALE_HEAD_RETRIES = 3
 /** How far back `adoptOrphans` walks, so that a repo with no rows at all does not
  * read its whole history in one call. */
 const ORPHANS_AT_MOST = 20
-
-type BlockDbRow = { id: string; ord: number; json: string; updated_at: number }
 
 /**
  * Versions, Revisions and Comments — `docs/revisions.md`. The Article Agent holds
@@ -472,19 +470,7 @@ export class Revisions implements RevisionsRpc {
 			)
 			const { upserts, removed } = draftDelta(live, landed)
 			for (const id of removed) this.sql.exec(`DELETE FROM block WHERE id = ?`, id)
-			for (const block of upserts) {
-				this.sql.exec(
-					`INSERT INTO block (id, ord, json, updated_at) VALUES (?, ?, ?, ?)
-					ON CONFLICT (id) DO UPDATE SET
-						ord = excluded.ord,
-						json = excluded.json,
-						updated_at = excluded.updated_at`,
-					block.id,
-					block.ord,
-					JSON.stringify(block.json),
-					Date.now(),
-				)
-			}
+			for (const block of upserts) putDraftBlock(this.sql, block, Date.now())
 			this.sql.exec(
 				`INSERT INTO landed_merge (oid, landed_at) VALUES (?, ?)`,
 				merge.oid,
@@ -887,7 +873,7 @@ export class Revisions implements RevisionsRpc {
 	}
 
 	private draftRows(): BlockRow[] {
-		return this.rows<BlockDbRow>(`SELECT * FROM block ORDER BY ord`).map(toBlock)
+		return readDraftBlocks(this.sql)
 	}
 
 	private revisionBlocks(revisionId: string): BlockRow[] {
@@ -918,10 +904,6 @@ export class Revisions implements RevisionsRpc {
 	private rows<T>(query: string, ...bindings: (string | number | null)[]): T[] {
 		return this.sql.exec(query, ...bindings).toArray() as unknown as T[]
 	}
-}
-
-function toBlock(row: BlockDbRow): BlockRow {
-	return { id: row.id, ord: row.ord, json: JSON.parse(row.json) as BlockJson }
 }
 
 /** Throws a guard's sentence, when it has one. */

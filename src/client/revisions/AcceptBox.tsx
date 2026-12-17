@@ -52,7 +52,6 @@ export interface AcceptBoxProps {
 	actions: RulingActions
 	/** Why Submit waits on writing not yet saved, or null. */
 	submitHold?: string | null
-	className?: string
 }
 
 export function AcceptBox({
@@ -65,15 +64,11 @@ export function AcceptBox({
 	versionName,
 	actions,
 	submitHold = null,
-	className,
 }: AcceptBoxProps) {
 	return (
 		<section
 			aria-label="Ruling on this Revision"
-			className={cx(
-				'flex flex-col gap-3 rounded-lg border border-edge bg-surface p-3',
-				className,
-			)}
+			className="flex flex-col gap-3 rounded-lg border border-edge bg-surface p-3"
 		>
 			{revision.state === 'accepted' ? (
 				<p className="text-13 text-ink">
@@ -148,7 +143,7 @@ function Submitted({
 	onPick,
 	place,
 	actions,
-}: Omit<AcceptBoxProps, 'versionName' | 'className'>) {
+}: Omit<AcceptBoxProps, 'versionName'>) {
 	const blockersId = useId()
 
 	if (preview.state === 'reading')

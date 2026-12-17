@@ -30,7 +30,6 @@ export interface RedlineViewProps {
 	 * a Conflict nobody has picked a side for yet. */
 	flag?: (blockId: string) => string | null
 	cards?: readonly MarginItem[]
-	className?: string
 }
 
 const noCards: readonly MarginItem[] = []
@@ -42,7 +41,6 @@ export function RedlineView({
 	onAskSource,
 	flag,
 	cards: offered = noCards,
-	className,
 }: RedlineViewProps) {
 	// A Comment whose paragraphs this Redline does not draw is read in the
 	// conversation, where its place says the paragraph is gone.
@@ -65,7 +63,7 @@ export function RedlineView({
 	const placed = useMarginPlaces(prose, cards)
 
 	if (redline.entries.length === 0) {
-		return <EmptySlot className={className}>Neither side holds any paragraphs.</EmptySlot>
+		return <EmptySlot>Neither side holds any paragraphs.</EmptySlot>
 	}
 
 	const changes = redline.entries.filter(
@@ -73,7 +71,7 @@ export function RedlineView({
 	).length
 
 	return (
-		<div className={cx('flex min-w-0 gap-5', className)}>
+		<div className="flex min-w-0 gap-5">
 			<div ref={prose} className="prose-draft relative min-w-0 flex-1 pl-14 text-15">
 				{changes === 0 ? (
 					<p className="mb-4 font-sans text-12 text-faint">

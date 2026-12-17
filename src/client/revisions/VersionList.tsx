@@ -22,7 +22,6 @@ export interface VersionListProps {
 	onTick: (oid: string) => void
 	/** What the list says when it holds nothing. */
 	empty: string
-	className?: string
 }
 
 export function VersionList({
@@ -32,21 +31,20 @@ export function VersionList({
 	onOpen,
 	onTick,
 	empty,
-	className,
 }: VersionListProps) {
 	if (versions === null) {
 		return (
-			<div className={cx('flex flex-col gap-2', className)}>
+			<div className="flex flex-col gap-2">
 				<Skeleton className="w-full" label="Opening the Versions" />
 				<Skeleton className="w-2/3" label="Opening the Versions" />
 			</div>
 		)
 	}
 
-	if (versions.length === 0) return <EmptySlot className={className}>{empty}</EmptySlot>
+	if (versions.length === 0) return <EmptySlot>{empty}</EmptySlot>
 
 	return (
-		<ol aria-label="Versions" className={cx('flex flex-col', className)}>
+		<ol aria-label="Versions" className="flex flex-col">
 			{versions.map((version) => {
 				const number = numbers.get(version.oid)
 				const on = picked.includes(version.oid)

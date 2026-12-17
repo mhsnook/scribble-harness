@@ -264,7 +264,6 @@ function Opened({
 				card: (
 					<CommentThread
 						actions={onThread}
-						foldResolved
 						place={placeOf(thread.comment)}
 						references={store.references}
 						refused={refused}

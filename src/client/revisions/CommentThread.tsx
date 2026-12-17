@@ -29,9 +29,6 @@ export interface CommentThreadProps {
 	/** Why nothing more can be written here — the Revision is Accepted. */
 	refused: string | null
 	actions: CommentActions
-	/** Draws a resolved thread as one line until it is opened. */
-	foldResolved?: boolean
-	className?: string
 }
 
 export function CommentThread({
@@ -40,24 +37,19 @@ export function CommentThread({
 	references,
 	refused,
 	actions,
-	foldResolved = false,
-	className,
 }: CommentThreadProps) {
 	const { comment, replies } = thread
 	const resolved = comment.state === 'resolved'
-	// Folded only while resolved, so a thread someone reopens unfolds when its
-	// row turns open.
+	// A resolved thread is drawn as one line until it is opened. Folded only
+	// while resolved, so a thread someone reopens unfolds when its row turns open.
 	const [unfolded, setUnfolded] = useState(false)
-	const folded = foldResolved && resolved && !unfolded
+	const folded = resolved && !unfolded
 
 	if (folded) {
 		return (
 			<button
 				aria-expanded={false}
-				className={cx(
-					'flex w-full items-baseline gap-2 rounded-md px-2 py-1 text-left hover:bg-hush',
-					className,
-				)}
+				className="flex w-full items-baseline gap-2 rounded-md px-2 py-1 text-left hover:bg-hush"
 				onClick={() => setUnfolded(true)}
 				type="button"
 			>
@@ -75,12 +67,11 @@ export function CommentThread({
 			className={cx(
 				'flex flex-col gap-2 rounded-lg border bg-surface p-2.5',
 				comment.type === 'source_request' && !resolved ? 'border-ink/40' : 'border-edge',
-				className,
 			)}
 		>
 			<Header
 				comment={comment}
-				onFold={foldResolved && resolved ? () => setUnfolded(false) : undefined}
+				onFold={resolved ? () => setUnfolded(false) : undefined}
 				place={place}
 			/>
 			<Said comment={comment} />

@@ -43,9 +43,8 @@ import {
 	previewKey,
 	type Read,
 	type RevisionsStore,
-	toRead,
-	useDraftQuery,
-	usePreviewQuery,
+	useDraftNow,
+	useAcceptPreview,
 	useReadAgainOn,
 	useRevisions,
 	useSnapshot,
@@ -171,14 +170,8 @@ function Opened({
 	const accepting = revision.state !== 'accepted'
 	const shownSide: BaseSide = accepting ? side : 'author'
 	// The Draft is read only while the Redline is drawn against it.
-	const draftNow = toRead(
-		useDraftQuery(views.includes('redline') && shownSide === 'accepting'),
-		'The Draft did not open.',
-	)
-	const preview = toRead(
-		usePreviewQuery(revision.id, revision.state === 'submitted'),
-		'Accepting could not be checked.',
-	)
+	const draftNow = useDraftNow(views.includes('redline') && shownSide === 'accepting')
+	const preview = useAcceptPreview(revision.id, revision.state === 'submitted')
 
 	// Both are read again when a row their answer depends on lands: this
 	// Revision's threads, its head and state, a Version of the Draft, or the
@@ -216,7 +209,7 @@ function Opened({
 	const refused = cannotComment(revision)
 	const onThread = commentActions(actions, revision.id)
 
-	// Held for the life of the screen, because `useDraft` reads its Blocks once
+	// Held for the life of the screen, because `useDraftNow` reads its Blocks once
 	// per store, and the route mounts a fresh screen for each Revision.
 	const [draftStore] = useState(() => revisionDraftStore(store, revision.id))
 

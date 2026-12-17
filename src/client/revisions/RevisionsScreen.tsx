@@ -15,7 +15,7 @@ import {
 	draftKey,
 	type Read,
 	toRead,
-	useDraftQuery,
+	useDraftNow,
 	useReadAgainOn,
 	useRevisions,
 	useVersionQuery,
@@ -155,13 +155,10 @@ function DraftState({
 	// back to the window, because typing in the Draft syncs no row this screen
 	// hears. Another newest Version is another query, so its answer is not shown
 	// early.
-	const draft = useDraftQuery(newest !== null)
-	const saved = useVersionQuery(newest)
+	const draft = useDraftNow(newest !== null)
+	const saved = toRead(useVersionQuery(newest), 'The Draft did not open.')
 	useReadAgainOn(JSON.stringify([newest, store.references]), [draftKey(store.articleId)])
-	const changed = changedSince(
-		toRead(draft, 'The Draft did not open.'),
-		toRead(saved, 'The Draft did not open.'),
-	)
+	const changed = changedSince(draft, saved)
 
 	if (newest === null) return null
 	if (changed.state === 'reading')

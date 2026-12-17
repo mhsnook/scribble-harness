@@ -52,9 +52,17 @@ export type Read<T> =
 
 /**
  * A query as a screen shows it. A query read again keeps its last value until
- * the new one lands, so what a person is doing beside it stays mounted.
+ * the new one lands, so what a person is doing beside it stays mounted. With
+ * `fromThisMount`, a value or failure cached by an earlier mount shows as
+ * reading until this mount's own read lands, because it may no longer hold.
  */
-export function toRead<T>(query: UseQueryResult<T>, failureLead: string): Read<T> {
+export function toRead<T>(
+	query: UseQueryResult<T>,
+	failureLead: string,
+	{ fromThisMount = false }: { fromThisMount?: boolean } = {},
+): Read<T> {
+	if (fromThisMount && !query.isFetchedAfterMount) return { state: 'reading' }
+
 	if (query.status === 'error') {
 		return {
 			state: 'failed',
@@ -101,34 +109,40 @@ export const previewKey = (articleId: string, revisionId: string) => [
 
 /**
  * The Draft as it stands. Stale as soon as it is read, because the Draft's
- * typing syncs no row, so coming back to the window reads it again.
+ * typing syncs no row, so coming back to the window reads it again. Each mount
+ * shows Loading until its own read lands, because the Draft may have changed
+ * since another mount cached it.
  */
-export function useDraftQuery(enabled: boolean): UseQueryResult<Snapshot> {
+export function useDraftNow(enabled: boolean): Read<Snapshot> {
 	const { articleId, actions } = useRevisions()
-
-	return useQuery({
+	const query = useQuery({
 		queryKey: draftKey(articleId),
 		queryFn: () => actions.readDraft(),
 		enabled,
 		staleTime: 0,
 		...once,
 	})
+
+	return toRead(query, 'The Draft did not open.', { fromThisMount: true })
 }
 
-/** What Accepting would do now, stale as soon as it is read for the reason the
- * Draft is. */
-export function usePreviewQuery(
+/** What Accepting would do now. Stale as soon as it is read, and read afresh by
+ * each mount, for the reasons the Draft is. */
+export function useAcceptPreview(
 	revisionId: string,
 	enabled: boolean,
-): UseQueryResult<AcceptPreview> {
+): Read<AcceptPreview> {
 	const { articleId, actions } = useRevisions()
-
-	return useQuery({
+	const query = useQuery({
 		queryKey: previewKey(articleId, revisionId),
 		queryFn: () => actions.previewAccept(revisionId),
 		enabled,
 		staleTime: 0,
 		...once,
+	})
+
+	return toRead(query, 'Accepting could not be checked.', {
+		fromThisMount: true,
 	})
 }
 

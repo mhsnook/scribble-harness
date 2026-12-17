@@ -1,10 +1,10 @@
 import { BookMarked, MessageSquarePlus } from 'lucide-react'
-import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 
 import type { Redline, RedlineEntry } from '../../shared/version'
 import { EmptySlot } from '../components/Field'
 import { cx } from '../lib/cx'
-import { placeableCards, samePlaces, stackCards } from '../lib/margin'
+import { placeableCards, useMarginTops } from '../lib/margin'
 import { BlockView, ChangedBlockView } from './BlockView'
 import { foldLabel, foldUnchanged, type RedlineItem } from './fold'
 
@@ -59,8 +59,9 @@ export function RedlineView({
 	])
 	const items = foldUnchanged(redline.entries, { keep })
 
-	const prose = useRef<HTMLDivElement>(null)
-	const placed = useMarginPlaces(prose, cards)
+	// In state rather than a ref, so the margin measures once the prose is drawn.
+	const [prose, setProse] = useState<HTMLDivElement | null>(null)
+	const placed = useMarginTops({ surface: prose, cards, blockAttr: 'data-redline-block' })
 
 	if (redline.entries.length === 0) {
 		return <EmptySlot>Neither side holds any paragraphs.</EmptySlot>
@@ -72,7 +73,7 @@ export function RedlineView({
 
 	return (
 		<div className="flex min-w-0 gap-5">
-			<div ref={prose} className="prose-draft relative min-w-0 flex-1 pl-14 text-15">
+			<div ref={setProse} className="prose-draft relative min-w-0 flex-1 pl-14 text-15">
 				{changes === 0 ? (
 					<p className="mb-4 font-sans text-12 text-faint">
 						The two sides hold the same paragraphs.
@@ -125,77 +126,6 @@ export function RedlineView({
 			)}
 		</div>
 	)
-}
-
-/**
- * Places the margin's cards, re-measuring when the prose or any card changes
- * size — a fold opening, a reply being typed, the Panel changing width.
- */
-function useMarginPlaces(
-	prose: RefObject<HTMLDivElement | null>,
-	cards: readonly MarginItem[],
-) {
-	const held = useRef(new Map<string, HTMLElement>())
-	const watcher = useRef<ResizeObserver | null>(null)
-	const [tops, setTops] = useState<ReadonlyMap<string, number>>(new Map())
-
-	useLayoutEffect(() => {
-		const surface = prose.current
-		if (surface === null) return
-
-		const place = () => {
-			const origin = surface.getBoundingClientRect().top
-			const at = new Map<string, number>()
-			for (const block of surface.querySelectorAll<HTMLElement>(
-				':scope > [data-redline-block]',
-			)) {
-				const id = block.dataset.redlineBlock
-				if (id !== undefined) at.set(id, block.getBoundingClientRect().top - origin)
-			}
-
-			const next = stackCards(cards, at, (id) => held.current.get(id)?.offsetHeight ?? 0)
-			setTops((last) => (samePlaces(last, next) ? last : next))
-		}
-
-		let frame = 0
-		// One observer for the prose and every card, so a card growing re-stacks
-		// the ones below it.
-		const watch =
-			typeof ResizeObserver === 'undefined'
-				? null
-				: new ResizeObserver(() => {
-						if (frame !== 0) return
-						frame = requestAnimationFrame(() => {
-							frame = 0
-							place()
-						})
-					})
-		watcher.current = watch
-		watch?.observe(surface)
-		for (const card of held.current.values()) watch?.observe(card)
-
-		place()
-
-		return () => {
-			watch?.disconnect()
-			watcher.current = null
-			if (frame !== 0) cancelAnimationFrame(frame)
-		}
-	}, [prose, cards])
-
-	return {
-		tops,
-		hold: (id: string, element: HTMLElement | null) => {
-			const was = held.current.get(id)
-			if (was !== undefined && was !== element) watcher.current?.unobserve(was)
-			if (element === null) {
-				held.current.delete(id)
-				return
-			}
-			held.current.set(id, element)
-			watcher.current?.observe(element)
-		},
-	}
 }
 
 function FoldLine({

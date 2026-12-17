@@ -18,7 +18,13 @@ import '../src/client/styles/theme.css'
 const withRouter: Decorator = (Story) => {
 	const router = useMemo(() => {
 		const root = createRootRoute({ component: Story })
-		const paths = ['/', '/board', '/a/$articleId'].map((path) =>
+		const paths = [
+			'/',
+			'/board',
+			'/a/$articleId',
+			'/a/$articleId/revisions',
+			'/a/$articleId/revisions/$revisionId',
+		].map((path) =>
 			createRoute({ getParentRoute: () => root, path, component: () => null }),
 		)
 
@@ -74,6 +80,7 @@ const preview: Preview = {
 						'4 Reviews',
 						'5 Finish and submit',
 						'6 Archive and showcase',
+						'7 Versions and Revisions',
 					],
 				],
 			},

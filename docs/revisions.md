@@ -164,8 +164,9 @@ so writing one changes no Block and needs no new mark in the editor's schema.
 
 A **Source request** is a Comment of type `source_request`. It holds the Revision open:
 Accepting is refused while one is unresolved. The author answers it by naming a Reference
-from the Plan, which resolves it and keeps the Reference id on the row. The person who asked
-may also withdraw it, which resolves it with no Reference.
+from the Plan, which resolves it and keeps the Reference id on the row. Only the person who
+asked may withdraw it, which resolves it with no Reference. Names are not verified, so this
+rule keeps a courtesy rather than a lock.
 
 A reply is a Comment that names the Comment it answers. Replies go one level deep, and a
 reply is resolved with the Comment it answers, never by itself.

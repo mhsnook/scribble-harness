@@ -319,6 +319,9 @@ describe('every guard reaches the caller as its sentence', { timeout: 60_000 }, 
 		await expect(article.answer(asked.id, 'r9')).rejects.toThrow(
 			'No Reference in the Plan carries the id r9.',
 		)
+		await expect(article.resolveComment(asked.id, 'Ben')).rejects.toThrow(
+			'Only Ana, who asked it, may withdraw this Source request. Anyone may answer it with a Reference.',
+		)
 		// The asker withdraws it by resolving it with no Reference.
 		const withdrawn = await article.resolveComment(asked.id, 'Ana')
 		expect(withdrawn).toMatchObject({ state: 'resolved', referenceId: null })

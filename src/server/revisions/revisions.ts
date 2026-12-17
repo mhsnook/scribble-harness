@@ -499,12 +499,16 @@ export class Revisions implements RevisionsRpc {
 	resolveComment(id: unknown, request: unknown): Promise<Comment> {
 		const asked = resolveCommentRequestSchema.parse(request)
 
-		return this.moveComment(id, cannotResolve, (comment, now) => ({
-			...comment,
-			state: 'resolved',
-			resolvedAt: now,
-			resolvedBy: asked.author,
-		}))
+		return this.moveComment(
+			id,
+			(comment) => cannotResolve(comment, asked.author),
+			(comment, now) => ({
+				...comment,
+				state: 'resolved',
+				resolvedAt: now,
+				resolvedBy: asked.author,
+			}),
+		)
 	}
 
 	reopenComment(id: unknown): Promise<Comment> {

@@ -132,8 +132,8 @@ describe('Comment guards', () => {
 	})
 
 	it('resolves an open Comment and reopens a resolved one', () => {
-		expect(cannotResolve(comment())).toBeNull()
-		expect(cannotResolve(comment({ state: 'resolved' }))).toBe(
+		expect(cannotResolve(comment(), 'Ada')).toBeNull()
+		expect(cannotResolve(comment({ state: 'resolved' }), 'Ada')).toBe(
 			'This Comment is resolved already.',
 		)
 		expect(cannotReopen(comment({ state: 'resolved' }))).toBeNull()
@@ -141,11 +141,20 @@ describe('Comment guards', () => {
 	})
 
 	it('refuses to resolve or reopen a reply on its own', () => {
-		expect(cannotResolve(comment({ parentId: 'c0' }))).toMatch(
+		expect(cannotResolve(comment({ parentId: 'c0' }), 'Ada')).toMatch(
 			/with the Comment it answers/,
 		)
 		expect(cannotReopen(comment({ parentId: 'c0', state: 'resolved' }))).toMatch(
 			/with the Comment it answers/,
+		)
+	})
+
+	it('lets only its asker withdraw a Source request', () => {
+		const request = comment({ type: 'source_request', author: 'Grace' })
+
+		expect(cannotResolve(request, 'Grace')).toBeNull()
+		expect(cannotResolve(request, 'Ada')).toBe(
+			'Only Grace, who asked it, may withdraw this Source request. Anyone may answer it with a Reference.',
 		)
 	})
 

@@ -195,11 +195,16 @@ export function cannotReply(
 	return null
 }
 
-/** Resolving settles a whole thread, so it applies to the Comment that opens one. A
- * Source request resolved without a Reference is one its asker withdrew. */
-export function cannotResolve(comment: Comment): string | null {
+/** Resolving settles a whole thread, so it applies to the Comment that opens one.
+ * `author` is the name resolving it. A Source request resolved without a Reference is
+ * one its asker withdrew, so only the name that asked it may do so; nothing verifies
+ * the name, so this keeps a courtesy rather than a lock. */
+export function cannotResolve(comment: Comment, author: string): string | null {
 	if (comment.parentId !== null) return 'A reply is resolved with the Comment it answers.'
 	if (comment.state === 'resolved') return `${commentWord(comment)} is resolved already.`
+	if (comment.type === 'source_request' && author !== comment.author) {
+		return `Only ${comment.author}, who asked it, may withdraw this Source request. Anyone may answer it with a Reference.`
+	}
 
 	return null
 }

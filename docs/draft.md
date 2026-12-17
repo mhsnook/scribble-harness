@@ -19,10 +19,21 @@ A Block is a row in the Article Agent's SQLite, written over `@callable` RPC. A 
 delta rather than the whole Draft, which is what bounds a stale tab: a client can only name a
 Block it has already seen, so it cannot delete a paragraph written somewhere else.
 
-The Draft is not synced, and it can move onto a party-db collection later without changing
-shape ([`sync.md`](./sync.md)). Until then, two tabs on one Draft give last-write-wins per
-Block, which is what one-editor-at-a-time costs. Findings #7 and #18 stand and are not
-load-bearing yet.
+The Draft is not synced, and it can move onto a party-db collection without changing shape
+([`sync.md`](./sync.md)). Until then, two tabs on one Draft give last-write-wins per Block,
+which is what one-editor-at-a-time costs. Findings #7 and #18 stand and are not load-bearing
+yet.
+
+Accepting a Revision makes the Article Agent a second writer of the Draft
+([`revisions.md`](./revisions.md), "Accepting"), so the Draft has more reason to sync than
+it had when the client wrote it alone. Until it does, three things stand in for the sync, and
+all three go when the Draft is a collection:
+
+- A Draft Panel learns of an Accept from the `landedOids` that `openDraft` returns, and stops
+  saving when the `version` collection holds a merge it has not read.
+- The Revision screens read the Draft again when the window takes focus, because no message
+  tells them it changed.
+- The Versions list reads the whole Draft to say whether it changed since the newest Version.
 
 ## The editor
 

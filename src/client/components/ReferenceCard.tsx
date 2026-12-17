@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 
-import type { Offer } from '../../shared/offer'
+import type { Disposition } from '../../shared/offer'
+import type { ReferenceContent } from '../../shared/plan/schema'
 import { cx } from '../lib/cx'
 import { attribution, referenceName } from '../plan/references'
 import { Button } from './Button'
@@ -10,14 +11,19 @@ import { CitedLine } from './CitedLine'
 import { SourceLink } from './SourceLink'
 
 export interface ReferenceCardProps {
-	offer: Offer
-	variant?: 'offer' | 'ledger'
+	/** An Offer, or a Reference from the Plan, which carries no disposition. */
+	offer: ReferenceContent & { disposition?: Disposition }
+	/** `reference` is a Plan Reference shown where something cites it, and it
+	 * offers no ruling. */
+	variant?: 'offer' | 'ledger' | 'reference'
 	compact?: boolean
 	/** Waits on the House, at 1b. */
 	favourite?: 'author' | 'publication'
 	onAccept?: () => void
 	onDecline?: () => void
 	onRestore?: () => void
+	/** The control a `reference` card carries, such as the one that picks it. */
+	action?: ReactNode
 	className?: string
 }
 
@@ -39,6 +45,7 @@ export function ReferenceCard({
 	onAccept,
 	onDecline,
 	onRestore,
+	action,
 	className,
 }: ReferenceCardProps) {
 	const declined = offer.disposition === 'declined'
@@ -123,6 +130,9 @@ export function ReferenceCard({
 				<Button size="sm" variant="link" className="self-start" onClick={onRestore}>
 					restore
 				</Button>
+			) : null}
+			{variant === 'reference' && action !== undefined ? (
+				<div className="flex shrink-0 flex-col gap-1.5">{action}</div>
 			) : null}
 		</article>
 	)

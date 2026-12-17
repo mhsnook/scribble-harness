@@ -1,5 +1,5 @@
 import { type Editor, EditorContent, useEditor, useEditorState } from '@tiptap/react'
-import { useEffect } from 'react'
+import { type ReactNode, useEffect } from 'react'
 
 import type { BlockRow } from '../../shared/draft'
 import { Notice } from '../components/Notice'
@@ -12,15 +12,26 @@ import { draftExtensions } from './editor'
 import { MarginNotes } from './MarginNotes'
 import type { DraftStatus } from './writer'
 
+/** Held outside the component, so a Draft with no Notes hands the anchoring
+ * effect the same array every render. */
+const noNotes: readonly never[] = []
+
 export interface DraftPanelProps {
 	/** What the Article Agent holds. Read once, when the editor is built. */
 	blocks: readonly BlockRow[]
 	status: DraftStatus
+	/** The header's name. A Revision's copy of the Draft is written here too. */
+	title?: string
+	/** Controls under the toolbar, such as a Revision's Version composer. */
+	actions?: ReactNode
 	/** Accepted Notes pointing at paragraphs — drawn in the margin, issue #81. */
-	notes: readonly AnchoredNote[]
+	notes?: readonly AnchoredNote[]
 	/** Every Block those Notes name, for the rule under the prose. */
-	anchored: readonly string[]
-	noteActions: NoteActions
+	anchored?: readonly string[]
+	noteActions?: NoteActions
+	/** Shows the prose and takes no typing, as when the Draft changed under the
+	 * Panel. The text stays selectable, so it can be copied. */
+	readOnly?: boolean
 	/** A ruling made in the margin that the Article Agent refused. The save's own
 	 * failure is on `status`. */
 	failure?: string | null
@@ -42,10 +53,13 @@ export interface DraftPanelProps {
 export function DraftPanel({
 	blocks,
 	status,
-	notes,
-	anchored,
+	title = 'Draft',
+	actions,
+	notes = noNotes,
+	anchored = noNotes,
 	noteActions,
 	failure = null,
+	readOnly = false,
 	onAttach,
 	onChange,
 	divider,
@@ -67,6 +81,12 @@ export function DraftPanel({
 		if (editor !== null) onAttach(editor)
 	}, [editor, onAttach])
 
+	// Sets editability without an update event, because `onChange` would read
+	// the switch as typing and mark the Draft as owing a save.
+	useEffect(() => {
+		editor?.setEditable(!readOnly, false)
+	}, [editor, readOnly])
+
 	// The rule under the prose is drawn from editor state, so the Blocks reach it
 	// through a transaction rather than a prop — `anchored.ts`.
 	useEffect(() => {
@@ -79,8 +99,9 @@ export function DraftPanel({
 			    writer has scrolled — and so does whether the last save landed. The
 			    Panel is the scroller, which is what this sticks against. */}
 			<div className="sticky top-0 z-10 flex flex-col gap-2.5 border-b border-rule bg-surface px-3.5 pt-3.5 pb-2.5">
-				<PanelHeader meta={<SaveState status={status} />} title="Draft" />
+				<PanelHeader meta={<SaveState status={status} />} title={title} />
 				<Toolbar editor={editor} />
+				{actions}
 				{status.state === 'failed' ? <Notice>{status.failure}</Notice> : null}
 				{failure === null ? null : <Notice>{failure}</Notice>}
 			</div>
@@ -101,7 +122,7 @@ export function DraftPanel({
 
 				{/* Only when there is something to draw, so a Draft with no accepted
 				    Notes keeps the full measure for its prose. */}
-				{notes.length === 0 ? null : (
+				{notes.length === 0 || noteActions === undefined ? null : (
 					// The side padding lives out here: a card is positioned against its
 					// column's padding box, so padding on the column itself would not
 					// hold it off the Panel's edge. No padding on top, because a card's
@@ -204,5 +225,35 @@ function Control({
 		>
 			{children}
 		</button>
+	)
+}
+
+/** A Draft Panel before its Blocks are read: what it is opening, or why it
+ * could not. */
+export function UnreadDraftPanel({
+	title,
+	opening,
+	failure,
+	divider,
+	grow,
+	className,
+}: {
+	title: string
+	/** "Opening the Draft…" */
+	opening: string
+	failure: string | null
+	divider?: PanelProps['divider']
+	grow?: PanelProps['grow']
+	className?: string
+}) {
+	return (
+		<Panel className={className} divider={divider} grow={grow}>
+			<PanelHeader title={title} />
+			{failure === null ? (
+				<p className="text-12 text-faint">{opening}</p>
+			) : (
+				<Notice>{failure}</Notice>
+			)}
+		</Panel>
 	)
 }

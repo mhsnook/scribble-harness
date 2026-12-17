@@ -71,6 +71,18 @@
       "bucket_name": "scribble-documents",
     },
   ],
+  // Each Article's Versions, one git repo per Article — docs/revisions.md.
+  //
+  // "remote" is stated because Vite plugin 1.x reads an omitted "remote" as the
+  // deployed service whenever CF_REMOTE_BINDINGS is on, and false keeps
+  // `pnpm dev` and the worker tests on the local simulator with no login.
+  "artifacts": [
+    {
+      "binding": "ARTIFACTS",
+      "namespace": "scribble",
+      "remote": false,
+    },
+  ],
   // Inference runs on Cloudflare over this binding. The text model is named in
   // llm/model.ts and the page-scan models in llm/vision.ts, and nowhere else.
   // Workers Paid plan is required.

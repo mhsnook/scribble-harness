@@ -1,4 +1,5 @@
 import type { Decorator, Preview } from '@storybook/react-vite'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
 	RouterProvider,
 	createMemoryHistory,
@@ -6,9 +7,13 @@ import {
 	createRoute,
 	createRouter,
 } from '@tanstack/react-router'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
+
+import { followWindowFocus } from '../src/client/lib/queryClient'
 
 import '../src/client/styles/theme.css'
+
+followWindowFocus()
 
 /**
  * A `Link` outside a router throws, and the Articles screens are made of them.
@@ -18,7 +23,13 @@ import '../src/client/styles/theme.css'
 const withRouter: Decorator = (Story) => {
 	const router = useMemo(() => {
 		const root = createRootRoute({ component: Story })
-		const paths = ['/', '/board', '/a/$articleId'].map((path) =>
+		const paths = [
+			'/',
+			'/board',
+			'/a/$articleId',
+			'/a/$articleId/revisions',
+			'/a/$articleId/revisions/$revisionId',
+		].map((path) =>
 			createRoute({ getParentRoute: () => root, path, component: () => null }),
 		)
 
@@ -29,6 +40,22 @@ const withRouter: Decorator = (Story) => {
 	}, [Story])
 
 	return <RouterProvider router={router} />
+}
+
+/**
+ * A fresh query cache per story, so no story reads what another left behind,
+ * and a failed read shows its sentence at once rather than after retries.
+ */
+const withQueries: Decorator = (Story) => {
+	const [client] = useState(
+		() => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+	)
+
+	return (
+		<QueryClientProvider client={client}>
+			<Story />
+		</QueryClientProvider>
+	)
 }
 
 /**
@@ -49,7 +76,7 @@ const targetScreen = {
 }
 
 const preview: Preview = {
-	decorators: [withRouter],
+	decorators: [withRouter, withQueries],
 	parameters: {
 		layout: 'centered',
 		controls: { expanded: true },
@@ -74,6 +101,7 @@ const preview: Preview = {
 						'4 Reviews',
 						'5 Finish and submit',
 						'6 Archive and showcase',
+						'7 Versions and Revisions',
 					],
 				],
 			},

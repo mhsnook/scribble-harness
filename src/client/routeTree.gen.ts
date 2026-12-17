@@ -15,8 +15,11 @@ import { Route as AreaBoardRouteImport } from './routes/_area.board'
 import { Route as AArticleIdRouteImport } from './routes/a.$articleId'
 import { Route as DocumentsIndexRouteImport } from './routes/documents.index'
 import { Route as DocumentsDocumentIdRouteImport } from './routes/documents.$documentId'
+import { Route as AArticleIdIndexRouteImport } from './routes/a.$articleId.index'
 import { Route as DocumentsDocumentIdIndexRouteImport } from './routes/documents.$documentId.index'
 import { Route as DocumentsDocumentIdReadRouteImport } from './routes/documents.$documentId.read'
+import { Route as AArticleIdRevisionsIndexRouteImport } from './routes/a.$articleId.revisions.index'
+import { Route as AArticleIdRevisionsRevisionIdRouteImport } from './routes/a.$articleId.revisions.$revisionId'
 
 const AreaRoute = AreaRouteImport.update({
   id: '/_area',
@@ -47,6 +50,11 @@ const DocumentsDocumentIdRoute = DocumentsDocumentIdRouteImport.update({
   path: '/documents/$documentId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AArticleIdIndexRoute = AArticleIdIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AArticleIdRoute,
+} as any)
 const DocumentsDocumentIdIndexRoute =
   DocumentsDocumentIdIndexRouteImport.update({
     id: '/',
@@ -58,34 +66,54 @@ const DocumentsDocumentIdReadRoute = DocumentsDocumentIdReadRouteImport.update({
   path: '/read',
   getParentRoute: () => DocumentsDocumentIdRoute,
 } as any)
+const AArticleIdRevisionsIndexRoute =
+  AArticleIdRevisionsIndexRouteImport.update({
+    id: '/revisions/',
+    path: '/revisions/',
+    getParentRoute: () => AArticleIdRoute,
+  } as any)
+const AArticleIdRevisionsRevisionIdRoute =
+  AArticleIdRevisionsRevisionIdRouteImport.update({
+    id: '/revisions/$revisionId',
+    path: '/revisions/$revisionId',
+    getParentRoute: () => AArticleIdRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AreaIndexRoute
   '/board': typeof AreaBoardRoute
-  '/a/$articleId': typeof AArticleIdRoute
+  '/a/$articleId': typeof AArticleIdRouteWithChildren
   '/documents/$documentId': typeof DocumentsDocumentIdRouteWithChildren
   '/documents/': typeof DocumentsIndexRoute
   '/documents/$documentId/read': typeof DocumentsDocumentIdReadRoute
+  '/a/$articleId/': typeof AArticleIdIndexRoute
   '/documents/$documentId/': typeof DocumentsDocumentIdIndexRoute
+  '/a/$articleId/revisions/$revisionId': typeof AArticleIdRevisionsRevisionIdRoute
+  '/a/$articleId/revisions/': typeof AArticleIdRevisionsIndexRoute
 }
 export interface FileRoutesByTo {
   '/board': typeof AreaBoardRoute
-  '/a/$articleId': typeof AArticleIdRoute
   '/': typeof AreaIndexRoute
   '/documents': typeof DocumentsIndexRoute
   '/documents/$documentId/read': typeof DocumentsDocumentIdReadRoute
+  '/a/$articleId': typeof AArticleIdIndexRoute
   '/documents/$documentId': typeof DocumentsDocumentIdIndexRoute
+  '/a/$articleId/revisions/$revisionId': typeof AArticleIdRevisionsRevisionIdRoute
+  '/a/$articleId/revisions': typeof AArticleIdRevisionsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_area': typeof AreaRouteWithChildren
   '/_area/board': typeof AreaBoardRoute
-  '/a/$articleId': typeof AArticleIdRoute
+  '/a/$articleId': typeof AArticleIdRouteWithChildren
   '/documents/$documentId': typeof DocumentsDocumentIdRouteWithChildren
   '/_area/': typeof AreaIndexRoute
   '/documents/': typeof DocumentsIndexRoute
   '/documents/$documentId/read': typeof DocumentsDocumentIdReadRoute
+  '/a/$articleId/': typeof AArticleIdIndexRoute
   '/documents/$documentId/': typeof DocumentsDocumentIdIndexRoute
+  '/a/$articleId/revisions/$revisionId': typeof AArticleIdRevisionsRevisionIdRoute
+  '/a/$articleId/revisions/': typeof AArticleIdRevisionsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -96,15 +124,20 @@ export interface FileRouteTypes {
     | '/documents/$documentId'
     | '/documents/'
     | '/documents/$documentId/read'
+    | '/a/$articleId/'
     | '/documents/$documentId/'
+    | '/a/$articleId/revisions/$revisionId'
+    | '/a/$articleId/revisions/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/board'
-    | '/a/$articleId'
     | '/'
     | '/documents'
     | '/documents/$documentId/read'
+    | '/a/$articleId'
     | '/documents/$documentId'
+    | '/a/$articleId/revisions/$revisionId'
+    | '/a/$articleId/revisions'
   id:
     | '__root__'
     | '/_area'
@@ -114,12 +147,15 @@ export interface FileRouteTypes {
     | '/_area/'
     | '/documents/'
     | '/documents/$documentId/read'
+    | '/a/$articleId/'
     | '/documents/$documentId/'
+    | '/a/$articleId/revisions/$revisionId'
+    | '/a/$articleId/revisions/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   AreaRoute: typeof AreaRouteWithChildren
-  AArticleIdRoute: typeof AArticleIdRoute
+  AArticleIdRoute: typeof AArticleIdRouteWithChildren
   DocumentsDocumentIdRoute: typeof DocumentsDocumentIdRouteWithChildren
   DocumentsIndexRoute: typeof DocumentsIndexRoute
 }
@@ -168,6 +204,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocumentsDocumentIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/a/$articleId/': {
+      id: '/a/$articleId/'
+      path: '/'
+      fullPath: '/a/$articleId/'
+      preLoaderRoute: typeof AArticleIdIndexRouteImport
+      parentRoute: typeof AArticleIdRoute
+    }
     '/documents/$documentId/': {
       id: '/documents/$documentId/'
       path: '/'
@@ -181,6 +224,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/documents/$documentId/read'
       preLoaderRoute: typeof DocumentsDocumentIdReadRouteImport
       parentRoute: typeof DocumentsDocumentIdRoute
+    }
+    '/a/$articleId/revisions/': {
+      id: '/a/$articleId/revisions/'
+      path: '/revisions'
+      fullPath: '/a/$articleId/revisions/'
+      preLoaderRoute: typeof AArticleIdRevisionsIndexRouteImport
+      parentRoute: typeof AArticleIdRoute
+    }
+    '/a/$articleId/revisions/$revisionId': {
+      id: '/a/$articleId/revisions/$revisionId'
+      path: '/revisions/$revisionId'
+      fullPath: '/a/$articleId/revisions/$revisionId'
+      preLoaderRoute: typeof AArticleIdRevisionsRevisionIdRouteImport
+      parentRoute: typeof AArticleIdRoute
     }
   }
 }
@@ -197,6 +254,22 @@ const AreaRouteChildren: AreaRouteChildren = {
 
 const AreaRouteWithChildren = AreaRoute._addFileChildren(AreaRouteChildren)
 
+interface AArticleIdRouteChildren {
+  AArticleIdIndexRoute: typeof AArticleIdIndexRoute
+  AArticleIdRevisionsRevisionIdRoute: typeof AArticleIdRevisionsRevisionIdRoute
+  AArticleIdRevisionsIndexRoute: typeof AArticleIdRevisionsIndexRoute
+}
+
+const AArticleIdRouteChildren: AArticleIdRouteChildren = {
+  AArticleIdIndexRoute: AArticleIdIndexRoute,
+  AArticleIdRevisionsRevisionIdRoute: AArticleIdRevisionsRevisionIdRoute,
+  AArticleIdRevisionsIndexRoute: AArticleIdRevisionsIndexRoute,
+}
+
+const AArticleIdRouteWithChildren = AArticleIdRoute._addFileChildren(
+  AArticleIdRouteChildren,
+)
+
 interface DocumentsDocumentIdRouteChildren {
   DocumentsDocumentIdReadRoute: typeof DocumentsDocumentIdReadRoute
   DocumentsDocumentIdIndexRoute: typeof DocumentsDocumentIdIndexRoute
@@ -212,7 +285,7 @@ const DocumentsDocumentIdRouteWithChildren =
 
 const rootRouteChildren: RootRouteChildren = {
   AreaRoute: AreaRouteWithChildren,
-  AArticleIdRoute: AArticleIdRoute,
+  AArticleIdRoute: AArticleIdRouteWithChildren,
   DocumentsDocumentIdRoute: DocumentsDocumentIdRouteWithChildren,
   DocumentsIndexRoute: DocumentsIndexRoute,
 }

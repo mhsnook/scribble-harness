@@ -5,6 +5,7 @@ import { type Note, noteDispositions, readAnchor } from './note'
 import { dispositions, type Offer, offerFingerprint } from './offer'
 import { referenceTypeSchema, type Source } from './plan/schema'
 import { reviewDepths, type Round, type RoundPassage, roundStates } from './review'
+import { revisionCollections } from './revision-sync'
 
 /**
  * The `note`, `round` and `offer` party-db collections — docs/architecture.md
@@ -88,7 +89,14 @@ export const offerCollection = definePartyCollection({
 	schema: offerRowSchema,
 })
 
-export const syncCollections = [noteCollection, roundCollection, offerCollection]
+/** Every collection the Article Agent serves: these three, then the `version`,
+ * `revision` and `comment` collections of `revision-sync.ts`. */
+export const syncCollections = [
+	noteCollection,
+	roundCollection,
+	offerCollection,
+	...revisionCollections,
+]
 
 /** The inverse of `toNote`, for code that builds rows — the Storybook mocks. */
 export function fromNote(note: Note, seq: number): NoteRow {

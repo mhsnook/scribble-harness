@@ -29,6 +29,8 @@ import {
 } from '../../src/shared/offer'
 import { emptyPlan, type Plan, type Refusal } from '../../src/shared/plan'
 import type { ReviewRequest, Round } from '../../src/shared/review'
+import type { CommentRow, RevisionRow, VersionRow } from '../../src/shared/revision-sync'
+import type { OpenedDraft, RevisionsRpc } from '../../src/shared/revisions-rpc'
 import {
 	fromNote,
 	fromOffer,
@@ -41,6 +43,7 @@ import {
 	toRound,
 } from '../../src/shared/sync'
 import { offers as seeded, plan as seededPlan } from './content'
+import { applyDraftChange } from './revisions'
 
 /**
  * An Article held in memory, so a story runs the real Ledger and the real
@@ -104,25 +107,36 @@ export function memoryDraftStore(
 		seed?: readonly BlockRow[]
 		stall?: boolean
 		reject?: string
+		/** The Accepts already written into the seed. */
+		landedOids?: readonly string[]
 	} = {},
-): DraftStore & { saves: DraftChange[] } {
-	const rows = new Map((options.seed ?? []).map((row) => [row.id, { ...row }]))
+): DraftStore & { saves: DraftChange[]; land: (oid: string) => void } {
+	let rows = applyDraftChange([], { blocks: [...(options.seed ?? [])], removed: [] })
 	const saves: DraftChange[] = []
+	const landed = [...(options.landedOids ?? [])]
+	const listed = () => [...rows]
 
 	return {
 		saves,
 
+		/** Records an Accept as written into these Blocks, as Accepting does. */
+		land: (oid) => landed.push(oid),
+
 		listBlocks: () =>
 			options.stall === true
 				? new Promise<BlockRow[]>(() => {})
-				: Promise.resolve([...rows.values()].sort((a, b) => a.ord - b.ord)),
+				: Promise.resolve(listed()),
+
+		openDraft: () =>
+			options.stall === true
+				? new Promise<OpenedDraft>(() => {})
+				: Promise.resolve({ blocks: listed(), landedOids: [...landed] }),
 
 		saveBlocks: (change: DraftChange) => {
 			saves.push(change)
 			if (options.reject !== undefined) return Promise.reject(new Error(options.reject))
 
-			for (const id of change.removed) rows.delete(id)
-			for (const block of change.blocks) rows.set(block.id, { ...block })
+			rows = applyDraftChange(rows, change)
 
 			return Promise.resolve({
 				savedAt: Date.now(),
@@ -139,6 +153,13 @@ function memoryCollection<Row extends { id: string }>(seed: Row[]) {
 		localOnlyCollectionOptions({ getKey: (row: Row) => row.id, initialData: seed }),
 	)
 }
+
+/** Every Revisions call refused, for the stories that hold no Revisions: the
+ * Revisions screens have their own memory, `MockRevisions`. */
+const noRevisions = new Proxy(
+	{},
+	{ get: () => () => Promise.reject(new Error('This story holds no Revisions.')) },
+) as RevisionsRpc
 
 /**
  * One Article seam held in memory: real collections behind the real live
@@ -158,8 +179,10 @@ export function memoryArticle(
 		answer?: { passages: Round['passages']; notes: readonly Note[] }
 		/** How long a Review takes to come back. */
 		takes?: number
+		/** `version` rows, for the Draft Panel to hear an Accept through. */
+		versions?: readonly VersionRow[]
 	} = {},
-): Pick<Article, 'notes' | 'offers' | 'sync'> {
+): Pick<Article, 'notes' | 'offers' | 'revisions' | 'sync'> {
 	let noteSeq = 0
 	const note = memoryCollection<NoteRow>(
 		(options.notes ?? []).map((one) => fromNote(one, ++noteSeq)),
@@ -283,5 +306,19 @@ export function memoryArticle(
 		},
 	}
 
-	return { notes, offers, sync: { note, round, offer } }
+	const version = createCollection(
+		localOnlyCollectionOptions({
+			getKey: (row: VersionRow) => row.oid,
+			initialData: [...(options.versions ?? [])],
+		}),
+	)
+	const revision = memoryCollection<RevisionRow>([])
+	const comment = memoryCollection<CommentRow>([])
+
+	return {
+		notes,
+		offers,
+		revisions: noRevisions,
+		sync: { note, round, offer, version, revision, comment } as Article['sync'],
+	}
 }

@@ -1,5 +1,5 @@
-import { Link } from '@tanstack/react-router'
-import type { ComponentProps, ReactNode } from 'react'
+import { Link, type LinkProps } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
 
 import { cx } from '../lib/cx'
 import { Logo } from './Logo'
@@ -68,7 +68,7 @@ function BackArrow({ children }: { children: ReactNode }) {
 export function BackLink({
 	children,
 	...rest
-}: Omit<ComponentProps<typeof Link>, 'children' | 'className'> & {
+}: Omit<LinkProps, 'children'> & {
 	children: ReactNode
 }) {
 	return (

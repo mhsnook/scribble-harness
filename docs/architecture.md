@@ -5,7 +5,8 @@ the form "P does Q, because R requires S" — that way, when R changes, the rule
 review. Anything true of one module alone belongs in that module's file:
 [`plan.md`](./plan.md), [`chat.md`](./chat.md), [`sync.md`](./sync.md),
 [`llm.md`](./llm.md), [`draft.md`](./draft.md), [`articles.md`](./articles.md),
-[`reviews.md`](./reviews.md), [`ui.md`](./ui.md), [`carries.md`](./carries.md),
+[`reviews.md`](./reviews.md), [`revisions.md`](./revisions.md), [`ui.md`](./ui.md),
+[`carries.md`](./carries.md),
 [`deploy.md`](./deploy.md), [`context.md`](./context.md), [`later.md`](./later.md), and
 [`adr/`](./adr/).
 
@@ -30,10 +31,14 @@ Browser — React + Vite + TanStack Router
   ├─ Chat Panel   ─┐
   ├─ Plan Panel    ├── useAgent WebSocket ───► Article Agent (one per Article)
   ├─ Draft Panel   ├── party-db WebSocket ──►   ├─ Agents SDK store: the Chat transcript
-  └─ Notes Panel  ─┘    (same Agent, §4.3)      ├─ Agent state (one JSON blob): the Plan
-                                                ├─ SQLite rows: Blocks
+  ├─ Notes Panel   │    (same Agent, §4.3)      ├─ Agent state (one JSON blob): the Plan
+  └─ Revisions    ─┘                            ├─ SQLite rows: Blocks, a Revision's Blocks,
+                                                │    the Version cache
                                                 ├─ party-db collections over its SQLite:
-                                                │    Notes, Rounds, Offers (synced)
+                                                │    Notes, Rounds, Offers, Versions,
+                                                │    Revisions, Comments (synced)
+                                                └─ git commits ─────► Cloudflare Artifacts,
+                                                     one repo per Article: Versions
                    ── party-db WebSocket ──►  The House (one party-db room, → D1)   [1b]
                    ── HTTP (Hono) ─────────►  The article index (→ D1)
                                               Archived reads, export
@@ -73,7 +78,8 @@ Recorded in [ADR 0001](./adr/0001-phase-1-storage-shape.md).
    last read. A second writer's changes would vanish with no conflict and no error.
 2. Every other per-Article record is a SQLite row in the Article Agent, read and written over
    `@callable` RPC on the WebSocket the client already holds. That covers the Draft's Blocks,
-   the Offers, the Notes, and the Rounds. A row write touches named columns, so the Guide can
+   the Offers, the Notes, the Rounds, and the Versions, Revisions and Comments of
+   [`revisions.md`](./revisions.md). A row write touches named columns, so the Guide can
    append a Round while the writer Declines an Offer, and neither erases the other. Adding a
    record type needs no endpoint, no store, and no sync library.
 3. A request is an action when it runs a model, and CRUD otherwise. The actions are sending a
@@ -85,9 +91,16 @@ Recorded in [ADR 0001](./adr/0001-phase-1-storage-shape.md).
    collection. `@callable` RPC is request and response, so nothing tells a connected client
    that a row changed. That suits Blocks, which the client writes and reads itself. Notes,
    Rounds and Offers are published as collections instead, so reads are live queries and the
-   Guide's writes go through `commit()` — see [`sync.md`](./sync.md). Rulings still go over
-   RPC, per rule 2. The Draft is the table left; [`draft.md`](./draft.md) says why it can wait.
-5. The writer does not author an Offer, a Round, or a Note today. This is an observation
+   Guide's writes go through `commit()` — see [`sync.md`](./sync.md). Versions, Revisions
+   and Comments are collections too. Rulings still go over RPC, per rule 2. The Draft is the
+   table left; [`draft.md`](./draft.md) says what stands in for the sync until it moves.
+5. The client is the Draft's only writer, with one exception: the Article Agent writes the
+   merged Blocks into the `block` table when a Revision is Accepted, because the merge reads
+   two Versions in git and the Draft as it stands, and only the Article Agent holds all
+   three at once. It lands the merge as a delta on the Draft as it stands, keeping what the
+   writer typed meanwhile and every `ord`, because the client keeps writing the Draft while
+   an Accept runs ([`revisions.md`](./revisions.md), "Accepting").
+6. The writer does not author an Offer, a Round, or a Note today. This is an observation
    rather than a rule, and it is worth stating because one thing rests on it: `recordOffers`
    runs inside the Article Agent rather than over RPC, since nothing on the client needs to
    write an Offer. Nothing else depends on it, so letting the writer author a Note would cost
@@ -156,10 +169,14 @@ goes first, so a failed copy leaves a stale row that the next rename corrects. S
 ### 4.7 `src/shared` holds the code both sides import
 
 `src/client`, `src/server`, and `src/shared` are the three source roots. `src/shared` holds
-the Plan schema, the Proposal ops, the applier, and the collection schemas in `sync.ts`.
+the Plan schema, the Proposal ops, the applier, and the collection schemas in `sync.ts`. It
+also holds what a Version is and how two Versions compare and merge (`version/`), and the
+guards that say when a Revision or a Comment can move (`revision.ts`).
 Nothing there may touch a Worker binding or React, so both sides can import it. That is what
 lets the Article Agent validate a Plan against the same file the client used, and lets the
-client refuse a Proposal at the edge where it has a reason to show.
+client refuse a Proposal at the edge where it has a reason to show. For the same reason the
+Redline a reader sees and the merge the Article Agent pushes come from one file each, and a
+button is disabled with the sentence the server would refuse with.
 
 ### 4.8 Cloudflare Access gates the edge; identity arrives at 1b
 

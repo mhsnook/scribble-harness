@@ -9,7 +9,8 @@ export function toggleOnRail<Item>(
 	item: Item,
 ): Item[] {
 	if (open.includes(item)) {
-		return open.length === 1 ? [...open] : open.filter((one) => one !== item)
+		const rest = open.filter((one) => one !== item)
+		return rest.length === 0 ? [...open] : rest
 	}
 
 	return rail.filter((one) => one === item || open.includes(one))

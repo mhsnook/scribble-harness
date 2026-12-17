@@ -8,7 +8,7 @@ import { revisionsLink } from '../revisions/links'
 import { RevisionScreen } from '../revisions/RevisionScreen'
 import { RevisionsProvider } from '../revisions/store'
 import { useLiveRevisions } from '../revisions/useLiveRevisions'
-import { REVISION_VIEWS } from '../revisions/views'
+import { revisionViewsSearch } from '../revisions/views'
 
 /** One Revision — `docs/revisions.md`, "The screens". The open views live in
  * `?views=`, so a link opens the Revision the way it was being read. With none
@@ -16,7 +16,7 @@ import { REVISION_VIEWS } from '../revisions/views'
 export const Route = createFileRoute('/a/$articleId/revisions/$revisionId')({
 	component: RevisionRoute,
 	validateSearch: z.object({
-		views: z.array(z.enum(REVISION_VIEWS)).min(1).optional().catch(undefined),
+		views: revisionViewsSearch.optional().catch(undefined),
 	}),
 })
 

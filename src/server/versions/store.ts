@@ -194,6 +194,9 @@ export function versionStore(
 				})
 			} catch (error) {
 				if (gitCode(error) === 'UserCanceledError') {
+					// The head is this commit when an earlier try landed and Artifacts
+					// still answered busy, so the commit is written.
+					if (advertised === built.oid) return { oid: built.oid }
 					throw new StaleHeadError(input.branch, expected, advertised)
 				}
 				if (refRefused(error)) {

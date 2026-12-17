@@ -382,6 +382,42 @@ describe('versionStore', () => {
 			).rejects.toBeInstanceOf(StoreBusyError)
 			expect(waits).toHaveLength(4)
 		})
+
+		it('and answers with the commit when the busy push had in fact landed', async () => {
+			// The push reaches Artifacts and moves the branch, and the answer comes back
+			// busy, so the retry finds its own commit at the head.
+			let landedBusy = false
+			const http: HttpClient = {
+				request: async (request) => {
+					const response = await webHttp.request(request)
+					if (request.method !== 'POST' || landedBusy) return response
+					landedBusy = true
+					for await (const _chunk of response.body ?? []) {
+						// Read to the end, so the push is whole before it answers busy.
+					}
+					return {
+						...response,
+						statusCode: 503,
+						statusMessage: 'Service Unavailable',
+						headers: {},
+						body: (async function* () {})(),
+					}
+				},
+			}
+			const articleId = newArticle()
+			const store = versionStore(env.ARTIFACTS, articleId, { http, wait: async () => {} })
+
+			const { oid } = await store.commit({
+				branch: 'main',
+				parents: [],
+				files,
+				message: 'm',
+				author: 'a',
+			})
+
+			expect(landedBusy).toBe(true)
+			expect(await versionStore(env.ARTIFACTS, articleId).head('main')).toBe(oid)
+		})
 	})
 
 	it('names the repo for the Article and refuses an id no repo name can hold', () => {

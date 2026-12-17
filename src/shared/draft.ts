@@ -119,6 +119,74 @@ export function blockOrdinals(blocks: readonly BlockRow[]): Map<string, number> 
 	return new Map(blocks.map((block, index) => [block.id, index + 1]))
 }
 
+/**
+ * The `ord` each Block takes when the Blocks in `order` are written over rows that
+ * held `previous`, in the same order as `order`. Shared, so the Draft Panel's saves
+ * and an Accept landing on the Draft place Blocks by one rule.
+ *
+ * The longest run of Blocks whose previous ords still increase keeps them, so moving
+ * one Block renumbers that Block and not the ones it passed. Every other Block takes
+ * the midpoint between its neighbours, so an insert writes one row. Midpoints stop
+ * separating after about 52 splits of one gap, and two equal ords sort arbitrarily,
+ * so every Block is renumbered from 1 then.
+ */
+export function placeOrds(
+	order: readonly string[],
+	previous: ReadonlyMap<string, number>,
+): number[] {
+	const stays = longestKeptRun(order, previous)
+	const ords: number[] = []
+	let lastOrd = 0
+
+	order.forEach((id, index) => {
+		let ord = stays.has(id) ? previous.get(id)! : null
+
+		if (ord === null) {
+			const nextId = order.slice(index + 1).find((later) => stays.has(later))
+			ord = nextId === undefined ? lastOrd + 1 : (lastOrd + previous.get(nextId)!) / 2
+		}
+
+		ords.push(ord)
+		lastOrd = ord
+	})
+
+	const collapsed = ords.some((ord, index) => index > 0 && ord <= ords[index - 1]!)
+	return collapsed ? ords.map((_, index) => index + 1) : ords
+}
+
+/**
+ * The ids of the longest run of `order` whose previous ords increase. Only positive
+ * ords count, because a placed Block takes an ord above 0.
+ */
+function longestKeptRun(
+	order: readonly string[],
+	previous: ReadonlyMap<string, number>,
+): Set<string> {
+	const kept = order.filter((id) => (previous.get(id) ?? 0) > 0)
+	const ordOf = (id: string) => previous.get(id)!
+	// `length[i]` is the longest run ending at `kept[i]`, and `before[i]` the index
+	// before it in that run.
+	const length: number[] = []
+	const before: number[] = []
+	let best = -1
+
+	kept.forEach((id, i) => {
+		length[i] = 1
+		before[i] = -1
+		for (let j = 0; j < i; j++) {
+			if (ordOf(kept[j]!) < ordOf(id) && length[j]! + 1 > length[i]!) {
+				length[i] = length[j]! + 1
+				before[i] = j
+			}
+		}
+		if (best === -1 || length[i]! > length[best]!) best = i
+	})
+
+	const run = new Set<string>()
+	for (let i = best; i !== -1; i = before[i]!) run.add(kept[i]!)
+	return run
+}
+
 /** Kept well under the row cap, because a Durable Object caps a row at 2 MB and one
  * pasted data-url can reach it. The client cannot see this failure, so the Article
  * Agent is where it is caught. */

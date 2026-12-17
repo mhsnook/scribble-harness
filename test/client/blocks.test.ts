@@ -130,6 +130,12 @@ describe('assignOrds', () => {
 		expect(after[2].ord).toBeGreaterThan(3)
 	})
 
+	it('renumbers only the Block moved to the top, not the ones it passed', () => {
+		const after = assignOrds(entries('d', 'a', 'b', 'c'), fresh('a', 'b', 'c', 'd'))
+
+		expect(ords(after)).toEqual({ d: 0.5, a: 1, b: 2, c: 3 })
+	})
+
 	it('drops the ords of Blocks that are gone', () => {
 		expect(ords(assignOrds(entries('a', 'c'), fresh('a', 'b', 'c')))).toEqual({
 			a: 1,

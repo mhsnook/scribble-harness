@@ -282,13 +282,20 @@ export class Revisions implements RevisionsRpc {
 		)
 	}
 
-	/** Saves a Version of what was typed since the Revision's newest Version first,
-	 * because the Redline and Accepting read that Version and not `revision_block`. */
+	/**
+	 * Saves a Version of what was typed since the Revision's newest Version first,
+	 * because the Redline and Accepting read that Version and not `revision_block`.
+	 *
+	 * `saveRevisionBlocks` does not wait in the queue, so a save can land after the
+	 * first read and before the row turns submitted. Once the row is submitted every
+	 * save is refused, so a second read then sees every save that landed, and
+	 * `saveLateWriting` puts what the first missed into one more Version.
+	 */
 	submitRevision(id: unknown): Promise<Revision> {
 		const revisionId = idSchema.parse(id)
 
-		return this.serial(() =>
-			this.onFreshHead(revisionId, async () => {
+		return this.serial(async () => {
+			await this.onFreshHead(revisionId, async () => {
 				const revision = this.revision(revisionId)
 				if (revision.state !== 'drafting') refuse(cannotSubmit(revision))
 
@@ -322,10 +329,35 @@ export class Revisions implements RevisionsRpc {
 					...(version === null ? [] : [versionBatch(version)]),
 					revisionBatch('update', submitted),
 				])
+			})
 
-				return submitted
-			}),
+			return this.onFreshHead(revisionId, () => this.saveLateWriting(revisionId))
+		})
+	}
+
+	/** Saves what `revision_block` holds beyond the head of a submitted Revision as
+	 * one more Version, and answers with the Revision either way. */
+	private async saveLateWriting(revisionId: string): Promise<Revision> {
+		const revision = this.revision(revisionId)
+		const parent = revision.headOid ?? revision.baseOid
+		const typed = snapshotFromBlocks(
+			this.revisionBlocks(revisionId),
+			this.host.references(),
 		)
+		if (sameBlocks(typed, await this.snapshotOf(parent))) return revision
+
+		const version = await this.writeVersion({
+			branch: revisionId,
+			parents: [parent],
+			snapshot: typed,
+			message: `Saved before submitting Revision “${revision.title}”`,
+			author: revision.author,
+			revisionId,
+		})
+		const moved: Revision = { ...revision, headOid: version.oid, updatedAt: Date.now() }
+		await this.host.commit([versionBatch(version), revisionBatch('update', moved)])
+
+		return moved
 	}
 
 	withdrawRevision(id: unknown): Promise<Revision> {

@@ -155,6 +155,90 @@ describe('a stale head during submit', { timeout: 60_000 }, () => {
 	})
 })
 
+describe('writing while a submit is in flight', { timeout: 60_000 }, () => {
+	it('puts a save that lands during the push into the submitted head', async () => {
+		const article = await openArticle()
+		await article.saveBlocks([paragraph('b1', 1, 'One.')])
+		const revision = await article.startRevision()
+		await article.saveRevisionBlocks(revision.id, [paragraph('b1', 1, 'One, revised.')])
+		await article.saveRevisionVersion(revision.id)
+		await article.saveRevisionBlocks(revision.id, [
+			paragraph('b1', 1, 'One, typed late.'),
+		])
+
+		// Another tab autosaves while submit's push is on the wire.
+		let saved = false
+		await wrapStore(article, (store, agent) => ({
+			async commit(input) {
+				const written = await store.commit(input)
+				if (input.branch === revision.id && !saved) {
+					saved = true
+					await agent.saveRevisionBlocks(revision.id, {
+						blocks: [paragraph('b1', 1, 'One, typed during the push.')],
+						removed: [],
+					})
+				}
+				return written
+			},
+		}))
+
+		const submitted = await article.submit(revision.id)
+
+		expect(saved).toBe(true)
+		const head = await article.readVersion(submitted.headOid!)
+		expect(head.blocks.b1).toEqual(paragraph('b1', 1, 'One, typed during the push.').json)
+		const [row] = await article.rows<{ head_oid: string }>(
+			'SELECT head_oid FROM revision WHERE id = ?',
+			revision.id,
+		)
+		expect(row?.head_oid).toBe(submitted.headOid)
+	})
+
+	it('puts a save that lands before the row turns submitted into the submitted head', async () => {
+		const article = await openArticle()
+		await article.saveBlocks([paragraph('b1', 1, 'One.')])
+		const revision = await article.startRevision()
+		await article.saveRevisionBlocks(revision.id, [paragraph('b1', 1, 'One, revised.')])
+
+		// The save lands inside the commit that marks the Revision submitted, before
+		// its write, while the row still reads drafting.
+		let saved = false
+		await inAgent(article.name, (agent) => {
+			const real = agent.db.commit.bind(agent.db)
+			agent.db.commit = async (batches, identity) => {
+				const submitting = batches.some(
+					(batch) =>
+						batch.channel === 'revision' &&
+						batch.ops.some(
+							(op) => (op.value as { state?: string }).state === 'submitted',
+						),
+				)
+				if (submitting && !saved) {
+					saved = true
+					await agent.saveRevisionBlocks(revision.id, {
+						blocks: [paragraph('b1', 1, 'One, typed at the last moment.')],
+						removed: [],
+					})
+				}
+				return real(batches, identity)
+			}
+		})
+
+		const submitted = await article.submit(revision.id)
+
+		expect(saved).toBe(true)
+		const head = await article.readVersion(submitted.headOid!)
+		expect(head.blocks.b1).toEqual(
+			paragraph('b1', 1, 'One, typed at the last moment.').json,
+		)
+		const [row] = await article.rows<{ head_oid: string; state: string }>(
+			'SELECT head_oid, state FROM revision WHERE id = ?',
+			revision.id,
+		)
+		expect(row).toEqual({ head_oid: submitted.headOid, state: 'submitted' })
+	})
+})
+
 describe('a failure after the merge is pushed', { timeout: 60_000 }, () => {
 	it('lands the pushed merge on retry rather than writing a second', async () => {
 		const article = await openArticle()

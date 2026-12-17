@@ -238,7 +238,9 @@ the server's sentence in place.
 Submit waits for the writing view's last change to save, and says so. The Article Agent
 then saves a Version of what was typed since the Revision's newest Version, under the
 Revision's author, before it marks the Revision submitted, because the Redline and
-Accepting read that Version and not the Revision's Blocks.
+Accepting read that Version and not the Revision's Blocks. A save that lands while the
+submit is running goes into one more Version, so when submit answers, the head holds
+every save the Article Agent took.
 
 A Draft Panel reads its Blocks with `openDraft`, so it knows which Accepts they include.
 When the `version` collection holds a merge Version whose oid is not among them, the Panel
